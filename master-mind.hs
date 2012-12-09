@@ -1,7 +1,10 @@
 import Control.Exception
 import Control.Arrow
 import Control.Monad
+import Data.Char
 import Data.List
+import Data.Choose
+import Data.Maybe
 import System.Random
 import Test.SmallCheck
 import Test.SmallCheck.Property
@@ -11,10 +14,10 @@ data Color = Black
            | Brown
            | Blue
            | Green
-           -- | Red
-           -- | Orange
-           -- | Yellow
-           -- | White
+           | Red
+           | Orange
+           | Yellow
+           | White
   deriving (Show, Read, Eq, Ord, Bounded, Enum)
 
 instance Serial Color where
@@ -25,15 +28,16 @@ instance Random Color where
   random = randomR (minBound::Color, maxBound::Color)
   randomR (a,b) g = first toEnum (randomR (fromEnum a, fromEnum b) g)
 
-data Config = Cfg !Color !Color !Color
+data Config = Cfg !Color !Color !Color !Color
   deriving (Show, Read, Eq, Ord, Bounded)
 
 instance Enum Config where
-  toEnum i = Cfg (toEnum c1) (toEnum c2) (toEnum c3)
-    where (c1,r1) = i  `divMod` (nColors^2)
-          (c2,r2) = r1 `divMod` (nColors^1)
-          c3      = r2
-  fromEnum (Cfg c1 c2 c3) = fromEnum c1 * nColors^2 + fromEnum c2 * nColors^1 + fromEnum c3
+  toEnum i = Cfg (toEnum c1) (toEnum c2) (toEnum c3) (toEnum c4)
+    where (c1,r1) = i  `divMod` (nColors^3)
+          (c2,r2) = r1 `divMod` (nColors^2)
+          (c3,r3) = r2 `divMod` (nColors^1)
+          c4      = r3
+  fromEnum (Cfg c1 c2 c3 c4) = fromEnum c1 * nColors^3 + fromEnum c2 * nColors^2 + fromEnum c3 * nColors^1 + fromEnum c4
 
 instance Serial Config where
   series _ = [minBound..maxBound]
@@ -62,10 +66,10 @@ data Match = Match !Int !Int    -- perfect hits first, then color hits that miss
 type Guess = Config
 
 match :: Config -> Guess -> Match
-match c@(Cfg c1 c2 c3) g@(Cfg g1 g2 g3) =
+match c@(Cfg c1 c2 c3 c4) g@(Cfg g1 g2 g3 g4) =
   let
-    colors  = [c1,c2,c3]
-    guesses = [g1,g2,g3]
+    colors  = [c1,c2,c3,c4]
+    guesses = [g1,g2,g3,g4]
 
     isHit, isColorHit :: Color -> Color -> Int -- these return 1 on success, 0 on miss
     isHit x y      = if x == y then 1 else 0
@@ -94,7 +98,7 @@ isEnumerable :: (Enum a, Eq a) => a -> Bool
 isEnumerable cfg = toEnum (fromEnum cfg) == cfg
 
 isValid :: Config -> Bool
-isValid (Cfg c1 c2 c3) = length (nub [c1,c2,c3]) == 3
+isValid (Cfg c1 c2 c3 c4) = length (nub [c1,c2,c3,c4]) == 4
 
 prop_colorIsEnumerable :: Color -> Bool
 prop_colorIsEnumerable = isEnumerable
@@ -130,3 +134,26 @@ main = do
   cfg <- generateValidConfig
   putStrLn ("picking " ++ show cfg)
   play cfg []
+
+genAll :: [[[Color]]]
+genAll = map permutations $ genOne (Just (8 `choose` 4))
+  where
+    genOne choice = case choice of
+      Just choice' -> map toEnum (Data.Choose.elems choice') : genOne (Data.Choose.next choice')
+      Nothing      -> []
+
+genTex :: String
+genTex = fmtLine $ map (fmtGroup . map (concatMap toTex)) genAll
+  where
+    toTex :: Color -> String
+    toTex c = "\\fcolorbox{black}{" ++ map toLower (show c) ++ "}{~}"
+
+    fmtGroup :: [String] -> String
+    fmtGroup ls = "\\begin{minipage}[t]{.072\\columnwidth}" ++ intercalate "\\\\\n  " ls ++ "\n\\end{minipage}\n"
+
+    fmtLine :: [String] -> String
+    fmtLine [] = []
+    fmtLine ls = intercalate "\\hfill\n" l ++ "\n\\medskip\n\n" ++ fmtLine ls'
+      where i = min (length ls) itemsPerLine
+            (l,ls') = splitAt i ls
+            itemsPerLine = 12
