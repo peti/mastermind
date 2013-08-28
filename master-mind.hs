@@ -1,13 +1,14 @@
+{-# LANGUAGE FlexibleInstances, MultiParamTypeClasses #-}
+
 import Control.Exception
 import Control.Arrow
 import Control.Monad
+import Control.Applicative
 import Data.Char
 import Data.List
 import Data.Choose
-import Data.Maybe
 import System.Random
 import Test.SmallCheck
-import Test.SmallCheck.Property
 import Test.SmallCheck.Series
 
 data Color = Black
@@ -20,8 +21,10 @@ data Color = Black
            | White
   deriving (Show, Read, Eq, Ord, Bounded, Enum)
 
-instance Serial Color where
-  series _ = [minBound..maxBound]
+instance Monad m => Serial m Color where
+  series = generate $ const [minBound..maxBound]
+
+instance Monad m => CoSerial m Color where
   coseries = alts1
 
 instance Random Color where
@@ -39,8 +42,10 @@ instance Enum Config where
           c4      = r3
   fromEnum (Cfg c1 c2 c3 c4) = fromEnum c1 * nColors^3 + fromEnum c2 * nColors^2 + fromEnum c3 * nColors^1 + fromEnum c4
 
-instance Serial Config where
-  series _ = [minBound..maxBound]
+instance Monad m => Serial m Config where
+  series = generate $ const [minBound..maxBound]
+
+instance Monad m => CoSerial m Config where
   coseries = alts1
 
 instance Random Config where
@@ -106,21 +111,21 @@ prop_colorIsEnumerable = isEnumerable
 prop_configIsEnumerable :: Config -> Bool
 prop_configIsEnumerable = isEnumerable
 
-prop_validConfigExists :: Property
+prop_validConfigExists :: Monad m => Property m
 prop_validConfigExists = exists $ \cfg -> isValid cfg
 
-prop_numberOfMatchesIsInRange :: Property
+prop_numberOfMatchesIsInRange :: Monad m => Property m
 prop_numberOfMatchesIsInRange =
-  forAll (const validConfigs) $ \c ->
-    forAll (const validConfigs) $ \g ->
-      let Match x y = match c g in x + y <= nColors
+  over (generate $ \i -> take (2^i) validConfigs) $ \c ->
+   over (generate $ const validConfigs) $ \g ->
+     let Match x y = match c g in x + y <= nColors
 
 check :: IO ()
 check = do
   smallCheck 0 prop_colorIsEnumerable
   smallCheck 0 prop_configIsEnumerable
   smallCheck 0 prop_validConfigExists
-  smallCheck 0 prop_numberOfMatchesIsInRange
+  smallCheck 5 prop_numberOfMatchesIsInRange
 
 play :: Config -> [Round] -> IO ()
 play cfg rs =
@@ -131,6 +136,7 @@ play cfg rs =
 
 main :: IO ()
 main = do
+  check
   cfg <- generateValidConfig
   putStrLn ("picking " ++ show cfg)
   play cfg []
