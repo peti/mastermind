@@ -3,7 +3,6 @@
 import Control.Exception
 import Control.Arrow
 import Control.Monad
-import Control.Applicative
 import Data.Char
 import Data.List
 import Data.Choose
@@ -130,9 +129,9 @@ check = do
 play :: Config -> [Round] -> IO ()
 play cfg rs =
   case possibleConfigs rs of
-    []   -> fail "*** something really strange has happened"
-    x:[] -> putStrLn ("deduced " ++ show x ++ " after " ++ show (length rs) ++ " rounds")
-    x:_  -> play cfg (Round x (match cfg x) : rs)
+    []  -> fail "*** something really strange has happened"
+    [x] -> putStrLn ("deduced " ++ show x ++ " after " ++ show (length rs) ++ " rounds")
+    x:_ -> play cfg (Round x (match cfg x) : rs)
 
 main :: IO ()
 main = do
