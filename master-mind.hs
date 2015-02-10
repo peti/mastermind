@@ -61,9 +61,14 @@ instance Enum Config where
   fromEnum = snd . Fold.foldr (\p (i,n) -> (succ i, n + fromEnum p * nPegs^i)) (0::Int,0::Int)
 
 toEnum' :: Enum a => Int -> Configuration a
-toEnum' n = Configuration p1 p2 p3 p4
+toEnum' n = case unfoldr f n of
+              []            -> Configuration z z z z
+              [p1]          -> Configuration p1 z z z
+              [p1,p2]       -> Configuration p1 p2 z z
+              [p1,p2,p3]    -> Configuration p1 p2 p3 z
+              [p1,p2,p3,p4] -> Configuration p1 p2 p3 p4
   where
-    [p1,p2,p3,p4] = unfoldr f n
+    z = toEnum 0
     f 0 = Nothing
     f i = let (r, d) = i `divMod` nPegs in Just (toEnum d, r)
 
