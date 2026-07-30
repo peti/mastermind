@@ -1,12 +1,12 @@
-{-# LANGUAGE InstanceSigs #-}
-{-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE FlexibleInstances, MultiParamTypeClasses #-}
+module Main ( main ) where
 
-import Control.Exception ( assert )
+import Combinatorics
 import Control.Monad
 import Data.List
 import Data.String
+import System.IO
 import System.Random
+import Text.Printf
 
 type Peg = Char
 
@@ -14,16 +14,20 @@ arity :: Int
 arity = 5
 
 alphabet :: [Peg]
-alphabet = "123456789"
+alphabet = "0123456789"
 
 newtype Config = Config { fromConfig :: [Peg] }
   deriving (Eq, Ord, Show)
 
 toConfig :: [Peg] -> Config
-toConfig xs = assert (length xs == arity) $
-              assert (nub xs == xs) $
-              assert (all (`elem` alphabet) xs) $
-                Config xs
+toConfig = either error id . toConfig'
+
+toConfig' :: [Peg] -> Either String Config
+toConfig' xs
+  | length xs /= arity             = Left "toConfig: incorrect number of digits"
+  | nub xs /= xs                   = Left "toConfig: duplicate digits"
+  | not (all (`elem` alphabet) xs) = Left "toConfig: invalid digits"
+  | otherwise                      = Right (Config xs)
 
 genConfig :: IO Config
 genConfig = genConfig' arity []
@@ -40,7 +44,7 @@ instance IsString Config where
 
 type Guess = Config
 
-data Match = Match { hit :: Int, color :: Int }   -- perfect hits first, then color hits that miss position
+data Match = Match { hit :: !Int, color :: !Int }   -- perfect hits first, then color hits that miss position
   deriving (Eq, Show)
 
 match :: Config -> Guess -> Match
@@ -49,10 +53,29 @@ match cfg x = Match hits (colors - hits)
     hits   = length (filter (uncurry (==)) (zip (fromConfig cfg) (fromConfig x)))
     colors = length (fromConfig cfg `intersect` fromConfig x)
 
-main :: IO ()
-main = genConfig >>= main'
+configSpace :: [Config]
+configSpace = toConfig <$> variate arity alphabet
+
+validConfigs :: [(Guess, Match)] -> [Config]
+validConfigs history = [ cfg | cfg <- configSpace, isValid cfg ]
   where
-    main' cfg = do x <- fmap toConfig getLine
-                   let m = match cfg x
-                   print m
-                   when (hit m < arity) (main' cfg)
+    isValid :: Config -> Bool
+    isValid cfg = and [ match cfg guess == m | (guess, m) <- history ]
+
+main :: IO ()
+main = do
+  printf "I picked %d digits out of %s without repetition.\n" arity alphabet
+  genConfig >>= main' []
+
+main' :: [(Config, Match)] -> Config -> IO ()
+main' history' cfg = do
+  putStr "guess> " >> hFlush stdout
+  x' <- getLine
+  case toConfig' x' of
+    Left err -> printf "*** %s\n" err >> main' history' cfg
+    Right x -> do
+      let m       = match cfg x
+          history = (x, m) : history'
+          space   = validConfigs history
+      printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (hit m) (color m) (length space)
+      when (hit m < arity) (main' history cfg)
