@@ -1,8 +1,11 @@
+{-# LANGUAGE TypeOperators #-}
+
 module Main ( main ) where
 
 import Combinatorics
 import Control.Monad
 import Data.List
+import Control.Monad.Except
 import Data.String
 import System.IO
 import System.Random
@@ -22,12 +25,12 @@ newtype Config = Config { fromConfig :: [Peg] }
 toConfig :: [Peg] -> Config
 toConfig = either error id . toConfig'
 
-toConfig' :: [Peg] -> Either String Config
+toConfig' :: (MonadError e m, e ~ String) => [Peg] -> m Config
 toConfig' xs
-  | length xs /= arity             = Left "toConfig: incorrect number of digits"
-  | nub xs /= xs                   = Left "toConfig: duplicate digits"
-  | not (all (`elem` alphabet) xs) = Left "toConfig: invalid digits"
-  | otherwise                      = Right (Config xs)
+  | length xs /= arity             = throwError "toConfig: incorrect number of digits"
+  | nub xs /= xs                   = throwError "toConfig: duplicate digits"
+  | not (all (`elem` alphabet) xs) = throwError "toConfig: invalid digits"
+  | otherwise                      = pure (Config xs)
 
 genConfig :: IO Config
 genConfig = genConfig' arity []
