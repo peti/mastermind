@@ -47,6 +47,10 @@ instance IsString Config where
 
 type Guess = Config
 
+type Round = (Guess, Match)
+
+type History = [Round]
+
 data Match = Match { nPos :: !Int   -- | correctly positioned pegs
                    , nPegs :: !Int  -- | correctly colored pegs
                    }
@@ -61,7 +65,7 @@ match cfg x = Match hits colors
 configSpace :: [Config]
 configSpace = toConfig <$> variate arity alphabet
 
-validConfigs :: [(Guess, Match)] -> [Config]
+validConfigs :: History -> [Config]
 validConfigs history = [ cfg | cfg <- configSpace, isValid cfg ]
   where
     isValid :: Config -> Bool
@@ -72,7 +76,7 @@ main = do
   printf "I picked %d digits out of %s without repetition.\n" arity alphabet
   genConfig >>= main' []
 
-main' :: [(Config, Match)] -> Config -> IO ()
+main' :: History -> Config -> IO ()
 main' history' cfg = do
   putStr "guess> " >> hFlush stdout
   x' <- getLine
