@@ -17,7 +17,7 @@ arity :: Int
 arity = 5
 
 newtype Config = Config { fromConfig :: [Peg] }
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Ord, Read, Show)
 
 toConfig :: [Peg] -> Config
 toConfig = either error id . toConfig'
