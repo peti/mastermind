@@ -10,11 +10,11 @@ import Text.Printf
 
 type Peg = Char
 
-arity :: Int
-arity = 5
-
 alphabet :: [Peg]
 alphabet = "0123456789"
+
+arity :: Int
+arity = 5
 
 newtype Config = Config { fromConfig :: [Peg] }
   deriving (Eq, Ord, Show)
@@ -44,13 +44,15 @@ instance IsString Config where
 
 type Guess = Config
 
-data Match = Match { hit :: !Int, color :: !Int }   -- perfect hits first, then color hits that miss position
+data Match = Match { nPos :: !Int   -- | correctly positioned pegs
+                   , nPegs :: !Int  -- | correctly colored pegs
+                   }
   deriving (Eq, Show)
 
 match :: Config -> Guess -> Match
-match cfg x = Match hits (colors - hits)
+match cfg x = Match hits colors
   where
-    hits   = length (filter (uncurry (==)) (zip (fromConfig cfg) (fromConfig x)))
+    hits   = length (filter id (zipWith (==) (fromConfig cfg) (fromConfig x)))
     colors = length (fromConfig cfg `intersect` fromConfig x)
 
 configSpace :: [Config]
@@ -77,5 +79,5 @@ main' history' cfg = do
       let m       = match cfg x
           history = (x, m) : history'
           space   = validConfigs history
-      printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (hit m) (color m) (length space)
-      when (hit m < arity) (main' history cfg)
+      printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
+      when (nPos m < arity) (main' history cfg)
