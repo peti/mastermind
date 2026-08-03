@@ -4,8 +4,8 @@ module Main ( main ) where
 
 import Combinatorics
 import Control.Monad
-import Data.List
 import Control.Monad.Except
+import Data.List
 import Data.String
 import System.IO
 import System.Random
