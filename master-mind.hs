@@ -79,12 +79,14 @@ main = do
 main' :: History -> Config -> IO ()
 main' history' cfg = do
   putStr "guess> " >> hFlush stdout
-  x' <- getLine
-  case toConfig' (take arity x') of
-    Left err -> printf "*** %s\n" err >> main' history' cfg
-    Right x -> do
-      let m       = match cfg x
-          history = (x, m) : history'
-          space   = validConfigs history
-      printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
-      when (nPos m < arity) (main' history cfg)
+  l <- getLine
+  case words l of
+    []    -> main' history' cfg
+    (w:_) -> case toConfig' w of
+               Left err -> printf "*** %s\n" err >> main' history' cfg
+               Right x -> do
+                 let m       = match cfg x
+                     history = (x, m) : history'
+                     space   = validConfigs history
+                 printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
+                 when (nPos m < arity) (main' history cfg)
