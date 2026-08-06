@@ -88,7 +88,7 @@ main' history' cfg = do
                  let m       = match cfg x
                      history = (x, m) : history'
                      space   = validConfigs history
-                 printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
+                 printf "%s    %d / %d    (%d possible solutions)    %s\n" (fromConfig x) (nPos m) (nPegs m) (length space) (show history)
                  when (firstTimeAllColors history) (printHistory history)
                  when (nPos m < arity) (main' history cfg)
 
@@ -103,7 +103,21 @@ printHistory :: History -> IO ()
 printHistory history
   | ((cfg,_):_) <- history = let pegs = fromConfig cfg
                                  maskWrongPegs p = if p `elem` pegs then p else '_'
+                                 initial = replicate arity (sort pegs)
+                                 possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
                              in
-                               forM_ (sortOn snd history) $ \(guess,m) -> do
-                                printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
+                               do forM_ (sortOn snd history) $ \(guess,m) ->
+                                    printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
+                                  printf "\n%s\n" (intercalate "    " possible)
   | otherwise = return ()
+
+
+-- sampleHistory :: [(Config, Match)]
+-- sampleHistory = [ (Config {fromConfig = "51238"}, Match {nPos = 2, nPegs = 5})
+--                 , (Config {fromConfig = "51238"}, Match {nPos = 2, nPegs = 5})
+--                 , (Config {fromConfig = "45128"}, Match {nPos = 1, nPegs = 4})
+--                 , (Config {fromConfig = "34517"}, Match {nPos = 0, nPegs = 3})
+--                 , (Config {fromConfig = "23456"}, Match {nPos = 0, nPegs = 3})
+--                 , (Config {fromConfig = "12345"}, Match {nPos = 0, nPegs = 4})
+--                 , (Config {fromConfig = "01234"}, Match {nPos = 1, nPegs = 3})
+--                 ]
