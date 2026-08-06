@@ -54,7 +54,7 @@ type History = [Round]
 data Match = Match { nPos :: !Int   -- | correctly positioned pegs
                    , nPegs :: !Int  -- | correctly colored pegs
                    }
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 match :: Config -> Guess -> Match
 match cfg x = Match hits colors
@@ -89,4 +89,21 @@ main' history' cfg = do
                      history = (x, m) : history'
                      space   = validConfigs history
                  printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
+                 when (firstTimeAllColors history) (printHistory history)
                  when (nPos m < arity) (main' history cfg)
+
+firstTimeAllColors :: History -> Bool
+firstTimeAllColors h
+  | ((_,m):hs) <- h, nPegs m == arity
+  , all (< arity) [ nPegs m' | (_,m') <- hs ]
+              = True
+  | otherwise = False
+
+printHistory :: History -> IO ()
+printHistory history
+  | ((cfg,_):_) <- history = let pegs = fromConfig cfg
+                                 maskWrongPegs p = if p `elem` pegs then p else '_'
+                             in
+                               forM_ (sortOn snd history) $ \(guess,m) -> do
+                                printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
+  | otherwise = return ()
