@@ -88,8 +88,8 @@ main' history' cfg = do
                  let m       = match cfg x
                      history = (x, m) : history'
                      space   = validConfigs history
-                 printf "%s    %d / %d    (%d possible solutions)    %s\n" (fromConfig x) (nPos m) (nPegs m) (length space) (show history)
-                 when (firstTimeAllColors history) (printHistory history)
+                 printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
+                 printHistory history
                  when (nPos m < arity) (main' history cfg)
 
 firstTimeAllColors :: History -> Bool
@@ -101,23 +101,32 @@ firstTimeAllColors h
 
 printHistory :: History -> IO ()
 printHistory history
-  | ((cfg,_):_) <- history = let pegs = fromConfig cfg
-                                 maskWrongPegs p = if p `elem` pegs then p else '_'
-                                 initial = replicate arity (sort pegs)
-                                 possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
-                             in
-                               do forM_ (sortOn snd history) $ \(guess,m) ->
-                                    printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
-                                  printf "\n%s\n" (intercalate "    " possible)
+  | (cfg:_) <- [ guess | (guess, m) <- history, nPegs m == arity ]
+    = let pegs = sort (fromConfig cfg)
+          maskWrongPegs p = if p `elem` pegs then p else '_'
+          initial = replicate arity pegs
+          possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
+          hits = [ fromConfig guess | (guess, m) <- history, nPegs m > 0, nPos m == nPegs m ]
+          committedPegs = foldr union [] hits `intersect` pegs
+          commit p
+            | p `elem` pegs = const [p]
+            | otherwise     = flip (\\) committedPegs
+          committed = foldr (zipWith commit) initial hits
+      in
+        do when (firstTimeAllColors history) $
+             forM_ (sortOn snd history) $ \(guess,m) ->
+               printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
+           printf "\t\t%s\n" (intercalate "    " (zipWith intersect possible committed))
   | otherwise = return ()
 
 
+
+-- -- Config {fromConfig = "51823"}
 -- sampleHistory :: [(Config, Match)]
 -- sampleHistory = [ (Config {fromConfig = "51238"}, Match {nPos = 2, nPegs = 5})
---                 , (Config {fromConfig = "51238"}, Match {nPos = 2, nPegs = 5})
 --                 , (Config {fromConfig = "45128"}, Match {nPos = 1, nPegs = 4})
 --                 , (Config {fromConfig = "34517"}, Match {nPos = 0, nPegs = 3})
 --                 , (Config {fromConfig = "23456"}, Match {nPos = 0, nPegs = 3})
 --                 , (Config {fromConfig = "12345"}, Match {nPos = 0, nPegs = 4})
---                 , (Config {fromConfig = "01234"}, Match {nPos = 1, nPegs = 3})
+--                 , (Config {fromConfig = "01423"}, Match {nPos = 3, nPegs = 3})
 --                 ]
