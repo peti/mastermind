@@ -5,6 +5,7 @@ module Main ( main ) where
 import Combinatorics
 import Control.Monad
 import Control.Monad.Except
+import Control.Monad.RWS
 import Data.List
 import Data.String
 import System.IO
@@ -130,3 +131,59 @@ printHistory history
 --                 , (Config {fromConfig = "12345"}, Match {nPos = 0, nPegs = 4})
 --                 , (Config {fromConfig = "01423"}, Match {nPos = 3, nPegs = 3})
 --                 ]
+
+--------------------------------------------------------------------------------
+
+type PegSet = [Peg]
+type KnownPegs = PegSet
+type UnknownPegs = PegSet
+
+data State = State { known :: PegSet
+                   , lastGuess :: Config
+                   , lastMatch :: Match
+                   , lastStep :: Strategy
+                   }
+  deriving (Eq, Show)
+
+type Player a = RWS Config History State a
+
+runPlayer :: Player a -> (a, State, History)
+runPlayer f = runRWS f cfg st
+  where
+    cfg = toConfig "90635"
+    st  = State [] guess (match cfg guess) Initial
+    guess = toConfig (take arity alphabet)
+
+data Strategy = Initial
+              | Swap PegSet Peg Peg
+  deriving (Show, Eq)
+
+-- play :: UnknownPegs -> KnownPegs -> History -> Strategy -> Strategy
+-- play _ _ [] _ = Initial
+--
+-- play unknown known history@((g,m):_) Initial
+--   | nPegs m < arity
+--   , (u:_) <- fromConfig g `intersect` unknown
+--   , (c:_) <- unknown \\ fromConfig g
+--     = Swap g u c
+--   | otherwise = error $ show (unknown,known,history)
+--
+-- play unknown known history strategy = error $ show (unknown,known,history,strategy)
+--
+-- foo = let cfg =
+--           s1         = play alphabet [] [] undefined
+--           r1@(g1,m1) = eval cfg s1
+--           s2         = play alphabet [] [r1] s1
+--           r2@(g2,m2) = eval cfg s2
+--           s3         = play alphabet [] [r2,r1] s2
+--           r3@(g3,m3) = eval cfg s3
+--       in
+--         s3
+--
+-- eval :: Config -> Strategy -> Round
+-- eval cfg Initial = (guess, match cfg guess) where guess = toConfig (take arity alphabet)
+--
+-- eval cfg (Swap g u c) = (guess, match cfg guess)
+--   where
+--     guess = toConfig (map f (fromConfig g))
+--     f x = if x == u then c else x
