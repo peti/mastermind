@@ -104,40 +104,110 @@ firstTimeAllColors h
   | otherwise = False
 
 printHistory :: History -> IO ()
-printHistory history
-  | (cfg:_) <- [ guess | (guess, m) <- history, nPegs m == arity ]
-    = let pegs = sort (fromConfig cfg)
-          maskWrongPegs p = if p `elem` pegs then p else '_'
-          initial = replicate arity pegs
-          possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
-          hits = [ fromConfig guess | (guess, m) <- history, nPegs m > 0, nPos m == nPegs m ]
-          committedPegs = foldr union [] hits `intersect` pegs
-          commit p
-            | p `elem` pegs = const [p]
-            | otherwise     = flip (\\) committedPegs
-          committed = foldr (zipWith commit) initial hits
-      in
-        do forM_ (sortOn snd history) $ \(guess,m) ->
-             printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
-  | otherwise = return ()
+printHistory history = forM_ (historyColors history) $ \pegs -> do
+  let grid = inferPositions pegs history
+      maskWrongPegs peg = if peg `elem` pegs then peg else '_'
+  forM_ (sortOn snd history) $ \roundEntry@(guess, feedback) -> do
+    let (remaining, _) = remainingHits grid roundEntry
+        note = if remaining < nPos feedback
+               then printf "    (%d still to place)" remaining
+               else ""
+    printf "%s    [%d/%d]%s\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback) (note :: String)
 
 printPossibleSolutions :: History -> IO ()
-printPossibleSolutions history
-  | (cfg:_) <- [ guess | (guess, m) <- history, nPegs m == arity ]
-    = let pegs = sort (fromConfig cfg)
-          maskWrongPegs p = if p `elem` pegs then p else '_'
-          initial = replicate arity pegs
-          possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
-          hits = [ fromConfig guess | (guess, m) <- history, nPegs m > 0, nPos m == nPegs m ]
-          committedPegs = foldr union [] hits `intersect` pegs
-          commit p
-            | p `elem` pegs = const [p]
-            | otherwise     = flip (\\) committedPegs
-          committed = foldr (zipWith commit) initial hits
-      in
-        do printf "\t\t%s\n" (intercalate "    " (zipWith intersect possible committed))
-  | otherwise = return ()
+printPossibleSolutions history = forM_ (historyColors history) $ \pegs ->
+  printf "\t\t%s\n" (intercalate "    " (inferPositions pegs history))
 
+historyColors :: History -> Maybe PegSet
+historyColors history = sort . fromConfig . fst <$> find ((== arity) . nPegs . snd) history
+
+type Placement = (Int, Peg)
+type PositionGrid = [PegSet]
+type HitClue = (Int, [Placement])
+
+-- Write each guess as an exact count of the placements that still need to
+-- match. A crossed-out placement contributes zero. A confirmed placement
+-- contributes one only when the guess puts that peg in its confirmed slot.
+-- In the example below, underscores mark digits outside the known colors.
+--
+--   4____ [1/1]
+--   __34_ [1/2]
+--
+-- The first row fixes 4 in slot 1. Cross out 4 in slot 4 in the second row.
+-- That row still needs one hit, so its only remaining candidate, 3 in slot 3,
+-- must be correct.
+remainingHits :: PositionGrid -> Round -> HitClue
+remainingHits grid (guess, feedback) = (nPos feedback - confirmed, unresolved)
+  where
+    slots = zip (fromConfig guess) grid
+    confirmed = length [ () | (peg, choices) <- slots, choices == [peg] ]
+    unresolved = [ (pos, peg) | (pos, (peg, choices)) <- zip [0..] slots
+                              , choices /= [peg], peg `elem` choices ]
+
+-- Start with every known color penciled into every slot. Revisit the guesses
+-- whenever a deduction changes the grid. A newly fixed peg can cross out
+-- candidates in several earlier guesses and make their hit counts decisive.
+inferPositions :: PegSet -> History -> PositionGrid
+inferPositions pegs history = refine (replicate arity pegs)
+  where
+    refine grid
+      | nextGrid == grid = grid
+      | otherwise        = refine nextGrid
+      where
+        byPosition = zip [0..] grid
+        byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
+        -- If slot 2 has only 7 left, fix 7 there. The same follows if slot 2
+        -- is the only place where 7 remains, even if it has other candidates.
+        singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
+               ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
+        pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
+        clues = map (remainingHits grid) history
+        (locks, exclusions) = unzip (map clueDeductions clues ++ compareClues clues)
+        fixed = singles ++ concat locks
+        ruledOut = pairs ++ concat exclusions
+        nextGrid = [ [ peg | peg <- choices
+                           , (pos, peg) `notElem` ruledOut
+                           , all (compatible (pos, peg)) fixed ]
+                   | (pos, choices) <- byPosition ]
+
+    compatible placement@(pos, peg) fixed@(fixedPos, fixedPeg) =
+      placement == fixed || (pos /= fixedPos && peg /= fixedPeg)
+
+-- If slots 2 and 5 both have just {2,7} left, those two slots use up both
+-- colors. Cross 2 and 7 out of every other slot. Reading the grid the other
+-- way, if 2 and 7 occur only in slots 2 and 5, cross out every other color
+-- from those two slots.
+pairEliminations :: (Eq a, Eq b) => [(a, [b])] -> [(a, b)]
+pairEliminations rows =
+  [ (other, choice)
+  | ((first, [a,b]):rest) <- tails rows
+  , (second, choices) <- rest, choices == [a,b]
+  , (other, candidates) <- rows, other /= first, other /= second
+  , choice <- candidates, choice == a || choice == b
+  ]
+
+-- If a guess already has all its hits, cross out its remaining placements.
+-- If it still needs two hits and only two placements remain, confirm both.
+-- These rules also handle a fresh zero-hit guess or a guess with every
+-- matching color in its correct slot.
+clueDeductions :: HitClue -> ([Placement], [Placement])
+clueDeductions (hits, cells)
+  | hits == 0            = ([], cells)
+  | hits == length cells = (cells, [])
+  | otherwise           = ([], [])
+
+-- Suppose a guess needs two hits among {1 in slot 1, 2 in slot 2, 3 in slot 3},
+-- and another needs one among {1 in slot 1, 2 in slot 2, 4 in slot 4}. The
+-- shared placements contribute equally to both counts. The extra hit must
+-- come from 3 in slot 3, so cross out 4 in slot 4.
+compareClues :: [HitClue] -> [([Placement], [Placement])]
+compareClues clues =
+  [ if leftHits > rightHits then ([leftOnly], [rightOnly]) else ([rightOnly], [leftOnly])
+  | ((leftHits, left):rest) <- tails clues
+  , (rightHits, right) <- rest, abs (leftHits - rightHits) == 1
+  , [leftOnly] <- [left \\ right]
+  , [rightOnly] <- [right \\ left]
+  ]
 
 -- -- Config {fromConfig = "51823"}
 -- sampleHistory :: [(Config, Match)]
