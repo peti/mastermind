@@ -93,8 +93,8 @@ main' history' cfg = do
                  printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
                  when (nPos m < arity) $ do
                    when (firstTimeAllColors history) (printHistory history)
-                   printPossibleSolutions history
-                   main' history cfg
+                   solved <- printPossibleSolutions history
+                   unless solved (main' history cfg)
 
 firstTimeAllColors :: History -> Bool
 firstTimeAllColors h
@@ -114,9 +114,13 @@ printHistory history = forM_ (historyColors history) $ \pegs -> do
                else ""
     printf "%s    [%d/%d]%s\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback) (note :: String)
 
-printPossibleSolutions :: History -> IO ()
-printPossibleSolutions history = forM_ (historyColors history) $ \pegs ->
-  printf "\t\t%s\n" (intercalate "    " (inferPositions pegs history))
+printPossibleSolutions :: History -> IO Bool
+printPossibleSolutions history = case historyColors history of
+  Nothing -> pure False
+  Just pegs -> do
+    let grid = inferPositions pegs history
+    printf "\t\t%s\n" (intercalate "    " grid)
+    pure (all ((== 1) . length) grid)
 
 historyColors :: History -> Maybe PegSet
 historyColors history = sort . fromConfig . fst <$> find ((== arity) . nPegs . snd) history
@@ -277,13 +281,10 @@ type Player a = RWS Matcher History State a
 play :: IO ()
 play = do
   cfg <- genConfig
-  let (colors, _, history) = runPlayer (match cfg) $ do
-        pegs <- findColors
-        pegs <$ matchM (toConfig pegs)
+  let (_, _, history) = runPlayer (match cfg) (findColors >>= matchM . toConfig)
   printHistory history
-  printPossibleSolutions history
-  unless (all ((== 1) . length) (inferPositions colors history)) $
-    main' history cfg
+  solved <- printPossibleSolutions history
+  unless solved (main' history cfg)
 
 runPlayer :: Matcher -> Player a -> (a, State, History)
 runPlayer matcher player = runPlayerFrom opening matcher player
