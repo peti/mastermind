@@ -237,11 +237,15 @@ data State = State { known :: KnownPegs
 type Player a = RWS Matcher History State a
 
 play :: IO ()
-play = do cfg <- genConfig
-          let (_,_,h) = runPlayer (match cfg) $ findColors >>= matchM . toConfig
-          printHistory h
-          printPossibleSolutions h
-          main' h cfg
+play = do
+  cfg <- genConfig
+  let (colors, _, history) = runPlayer (match cfg) $ do
+        pegs <- findColors
+        pegs <$ matchM (toConfig pegs)
+  printHistory history
+  printPossibleSolutions history
+  unless (all ((== 1) . length) (inferPositions colors history)) $
+    main' history cfg
 
 runPlayer :: Matcher -> Player a -> (a, State, History)
 runPlayer matcher player = runPlayerFrom opening matcher player
