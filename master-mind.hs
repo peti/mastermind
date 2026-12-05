@@ -137,22 +137,31 @@ type HitClue = (Int, [Placement])
 -- That row still needs one hit, so its only remaining candidate, 3 in slot 3,
 -- must be correct.
 remainingHits :: PositionGrid -> Round -> HitClue
-remainingHits grid (guess, feedback) = (nPos feedback - confirmed, unresolved)
+remainingHits grid = reduceClue grid . guessClue
+
+guessClue :: Round -> HitClue
+guessClue (guess, feedback) = (nPos feedback, zip [0..] (fromConfig guess))
+
+reduceClue :: PositionGrid -> HitClue -> HitClue
+reduceClue grid = reduce
   where
-    slots = zip (fromConfig guess) grid
-    confirmed = length [ () | (peg, choices) <- slots, choices == [peg] ]
-    unresolved = [ (pos, peg) | (pos, (peg, choices)) <- zip [0..] slots
-                              , choices /= [peg], peg `elem` choices ]
+    slots = zip [0..] grid
+    available = [ (pos, peg) | (pos, choices) <- slots, peg <- choices ]
+    fixed = [ (pos, peg) | (pos, [peg]) <- slots ]
+    reduce (hits, cells) = (hits - length confirmed, possible \\ confirmed)
+      where
+        possible = cells `intersect` available
+        confirmed = possible `intersect` fixed
 
 -- Start with every known color penciled into every slot. Revisit the guesses
 -- whenever a deduction changes the grid. A newly fixed peg can cross out
 -- candidates in several earlier guesses and make their hit counts decisive.
 inferPositions :: PegSet -> History -> PositionGrid
-inferPositions pegs history = refine (replicate arity pegs)
+inferPositions pegs history = refine (replicate arity pegs) (map guessClue history)
   where
-    refine grid
+    refine grid previousClues
       | nextGrid == grid = grid
-      | otherwise        = refine nextGrid
+      | otherwise        = refine nextGrid clues
       where
         byPosition = zip [0..] grid
         byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
@@ -161,17 +170,26 @@ inferPositions pegs history = refine (replicate arity pegs)
         singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
                ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
         pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
-        clues = map (remainingHits grid) history
-        (locks, exclusions) = unzip (map clueDeductions clues ++ compareClues clues)
+        clues = expandClues (map (reduceClue grid) previousClues)
+        (locks, exclusions) = unzip (map clueDeductions clues)
         fixed = singles ++ concat locks
         ruledOut = pairs ++ concat exclusions
         nextGrid = [ [ peg | peg <- choices
                            , (pos, peg) `notElem` ruledOut
-                           , all (compatible (pos, peg)) fixed ]
+                           , all (compatible (pos, peg)) fixed
+                           , all (leavesEnoughHits (pos, peg)) clues ]
                    | (pos, choices) <- byPosition ]
 
-    compatible placement@(pos, peg) fixed@(fixedPos, fixedPeg) =
-      placement == fixed || (pos /= fixedPos && peg /= fixedPeg)
+compatible :: Placement -> Placement -> Bool
+compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
+  left == right || (leftPos /= rightPos && leftPeg /= rightPeg)
+
+-- If exactly one of 2 in slot 1 and 7 in slot 3 must hit, 7 cannot go in
+-- slot 1. It would take the slot needed by 2 and the color needed by slot 3,
+-- leaving zero possible hits in the clue.
+leavesEnoughHits :: Placement -> HitClue -> Bool
+leavesEnoughHits placement (hits, cells) =
+  length (filter (compatible placement) cells) >= hits
 
 -- If slots 2 and 5 both have just {2,7} left, those two slots use up both
 -- colors. Cross 2 and 7 out of every other slot. Reading the grid the other
@@ -196,18 +214,38 @@ clueDeductions (hits, cells)
   | hits == length cells = (cells, [])
   | otherwise           = ([], [])
 
--- Suppose a guess needs two hits among {1 in slot 1, 2 in slot 2, 3 in slot 3},
--- and another needs one among {1 in slot 1, 2 in slot 2, 4 in slot 4}. The
--- shared placements contribute equally to both counts. The extra hit must
--- come from 3 in slot 3, so cross out 4 in slot 4.
-compareClues :: [HitClue] -> [([Placement], [Placement])]
-compareClues clues =
-  [ if leftHits > rightHits then ([leftOnly], [rightOnly]) else ([rightOnly], [leftOnly])
-  | ((leftHits, left):rest) <- tails clues
-  , (rightHits, right) <- rest, abs (leftHits - rightHits) == 1
-  , [leftOnly] <- [left \\ right]
-  , [rightOnly] <- [right \\ left]
-  ]
+-- Keep exact counts we infer so they can be compared with later clues.
+-- For example, two hits among A, B, C, D and one among A, B give a new
+-- one-hit clue over C and D. Each new clue uses a subset of an earlier one.
+expandClues :: [HitClue] -> [HitClue]
+expandClues = extend [] . nub . filter (not . null . snd)
+  where
+    extend checked [] = checked
+    extend checked (clue:pending) = extend (clue:checked) (newClues ++ pending)
+      where
+        newClues = nub [ derived | other <- checked, derived <- compareClues clue other
+                                , not (null (snd derived))
+                                , derived `notElem` (clue:checked), derived `notElem` pending ]
+
+-- The shared placements supply at most the smaller hit count and at least
+-- the hits that cannot fit in either guess's unshared placements. When both
+-- bounds agree, subtract the shared hits to get an exact count on each side.
+compareClues :: HitClue -> HitClue -> [HitClue]
+compareClues (leftHits, left) (rightHits, right)
+  | null shared || lowerBound /= upperBound = []
+  | otherwise = [(lowerBound, shared), (leftHits - lowerBound, leftOnly), (rightHits - lowerBound, rightOnly)]
+  where
+    shared = left `intersect` right
+    leftOnly = left \\ shared
+    rightOnly = right \\ shared
+    upperBound = minimum [leftHits, rightHits, length shared]
+    lowerBound = maximum [leftHits - length leftOnly, rightHits - length rightOnly, conflictBound]
+    -- If two one-hit clues differ only by 7 in slot 1 versus 7 in slot 2,
+    -- the two placements must have equal truth values. They cannot both hit,
+    -- so the shared placements supply the entire hit count.
+    conflictBound = case (leftOnly, rightOnly) of
+      ([a], [b]) | leftHits == rightHits, not (compatible a b) -> leftHits
+      _ -> 0
 
 -- -- Config {fromConfig = "51823"}
 -- sampleHistory :: [(Config, Match)]
