@@ -7,6 +7,7 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.RWS
 import Data.List
+import Data.Ord (comparing)
 import Data.String
 import System.IO
 import System.Random
@@ -90,8 +91,10 @@ main' history' cfg = do
                      history = (x, m) : history'
                      space   = validConfigs history
                  printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
-                 printHistory history
-                 when (nPos m < arity) (main' history cfg)
+                 when (nPos m < arity) $ do
+                   when (firstTimeAllColors history) (printHistory history)
+                   printPossibleSolutions history
+                   main' history cfg
 
 firstTimeAllColors :: History -> Bool
 firstTimeAllColors h
@@ -114,11 +117,27 @@ printHistory history
             | otherwise     = flip (\\) committedPegs
           committed = foldr (zipWith commit) initial hits
       in
-        do when (firstTimeAllColors history) $
-             forM_ (sortOn snd history) $ \(guess,m) ->
-               printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
-           printf "\t\t%s\n" (intercalate "    " (zipWith intersect possible committed))
+        do forM_ (sortOn snd history) $ \(guess,m) ->
+             printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos m) (nPegs m)
   | otherwise = return ()
+
+printPossibleSolutions :: History -> IO ()
+printPossibleSolutions history
+  | (cfg:_) <- [ guess | (guess, m) <- history, nPegs m == arity ]
+    = let pegs = sort (fromConfig cfg)
+          maskWrongPegs p = if p `elem` pegs then p else '_'
+          initial = replicate arity pegs
+          possible = foldr (zipWith delete) initial [ fromConfig c | (c,m) <- history, nPos m == 0 ]
+          hits = [ fromConfig guess | (guess, m) <- history, nPegs m > 0, nPos m == nPegs m ]
+          committedPegs = foldr union [] hits `intersect` pegs
+          commit p
+            | p `elem` pegs = const [p]
+            | otherwise     = flip (\\) committedPegs
+          committed = foldr (zipWith commit) initial hits
+      in
+        do printf "\t\t%s\n" (intercalate "    " (zipWith intersect possible committed))
+  | otherwise = return ()
+
 
 -- -- Config {fromConfig = "51823"}
 -- sampleHistory :: [(Config, Match)]
@@ -141,6 +160,7 @@ data State = State { known :: KnownPegs
                    , unknown :: UnknownPegs
                    , lastGuess :: Config
                    , lastMatch :: Match
+                   , triedPositions :: [PegSet]
                    }
   deriving (Eq, Show)
 
@@ -149,9 +169,9 @@ type Player a = RWS Matcher History State a
 play :: IO ()
 play = do cfg <- genConfig
           let (_,_,h) = runPlayer (match cfg) $ findColors >>= matchM . toConfig
-          forM_ h $ \(x,m) -> do
-            printf "%s    %d / %d\n" (fromConfig x) (nPos m) (nPegs m)
           printHistory h
+          printPossibleSolutions h
+          main' h cfg
 
 runPlayer :: Matcher -> Player a -> (a, State, History)
 runPlayer matcher player = runPlayerFrom opening matcher player
@@ -161,22 +181,41 @@ runPlayerFrom :: Guess -> Matcher -> Player a -> (a, State, History)
 runPlayerFrom opening matcher player = runRWS play matcher initial
   where
     feedback = matcher opening
-    initial = State [] alphabet opening feedback
+    initial = State [] alphabet opening feedback (map pure (fromConfig opening))
     play = tell [(opening, feedback)] >> player
 
 matchM :: Guess -> Player Match
 matchM guess = do
   feedback <- reader ($ guess)
-  modify $ \st -> st { lastGuess = guess, lastMatch = feedback }
+  modify $ \st -> st
+    { lastGuess = guess
+    , lastMatch = feedback
+    , triedPositions = zipWith union (triedPositions st) (map pure (fromConfig guess))
+    }
   tell [(guess, feedback)]
   pure feedback
+
+arrangeGuess :: PegSet -> Player Guess
+arrangeGuess pegs = do
+  st <- get
+  let previous = fromConfig (lastGuess st)
+      rotated = drop 1 previous ++ take 1 previous
+      replacements = zip (rotated \\ pegs) (pegs \\ rotated)
+      preferred = [ maybe peg id (lookup peg replacements) | peg <- rotated ]
+      repeats = length . filter id . zipWith (flip elem) (triedPositions st)
+      preferredRepeats = repeats preferred
+      best = minimumBy (comparing repeats) (permutations pegs)
+  -- Keep the left rotation whenever it is as good as the best permutation.
+  pure . toConfig $ if preferredRepeats == 0 || preferredRepeats <= repeats best
+                    then preferred
+                    else best
 
 findColors :: Player KnownPegs
 findColors = do
   opening <- gets (fromConfig . lastGuess)
   count <- gets (nPegs . lastMatch)
   let swapChange removed inserted = do
-        let guess = toConfig [ if peg == removed then inserted else peg | peg <- opening ]
+        guess <- arrangeGuess [ if peg == removed then inserted else peg | peg <- opening ]
         feedback <- matchM guess
         pure (nPegs feedback - count)
       outside = alphabet \\ opening
