@@ -120,8 +120,6 @@ printHistory history
            printf "\t\t%s\n" (intercalate "    " (zipWith intersect possible committed))
   | otherwise = return ()
 
-
-
 -- -- Config {fromConfig = "51823"}
 -- sampleHistory :: [(Config, Match)]
 -- sampleHistory = [ (Config {fromConfig = "51238"}, Match {nPos = 2, nPegs = 5})
@@ -137,53 +135,108 @@ printHistory history
 type PegSet = [Peg]
 type KnownPegs = PegSet
 type UnknownPegs = PegSet
+type Matcher = Guess -> Match
 
-data State = State { known :: PegSet
+data State = State { known :: KnownPegs
+                   , unknown :: UnknownPegs
                    , lastGuess :: Config
                    , lastMatch :: Match
-                   , lastStep :: Strategy
                    }
   deriving (Eq, Show)
 
-type Player a = RWS Config History State a
+type Player a = RWS Matcher History State a
 
-runPlayer :: Player a -> (a, State, History)
-runPlayer f = runRWS f cfg st
+play :: IO ()
+play = do cfg <- genConfig
+          let (_,_,h) = runPlayer (match cfg) $ findColors >>= matchM . toConfig
+          forM_ h $ \(x,m) -> do
+            printf "%s    %d / %d\n" (fromConfig x) (nPos m) (nPegs m)
+          printHistory h
+
+runPlayer :: Matcher -> Player a -> (a, State, History)
+runPlayer matcher player = runPlayerFrom opening matcher player
+  where opening = toConfig (take arity alphabet)
+
+runPlayerFrom :: Guess -> Matcher -> Player a -> (a, State, History)
+runPlayerFrom opening matcher player = runRWS play matcher initial
   where
-    cfg = toConfig "90635"
-    st  = State [] guess (match cfg guess) Initial
-    guess = toConfig (take arity alphabet)
+    feedback = matcher opening
+    initial = State [] alphabet opening feedback
+    play = tell [(opening, feedback)] >> player
 
-data Strategy = Initial
-              | Swap PegSet Peg Peg
-  deriving (Show, Eq)
+matchM :: Guess -> Player Match
+matchM guess = do
+  feedback <- reader ($ guess)
+  modify $ \st -> st { lastGuess = guess, lastMatch = feedback }
+  tell [(guess, feedback)]
+  pure feedback
 
--- play :: UnknownPegs -> KnownPegs -> History -> Strategy -> Strategy
--- play _ _ [] _ = Initial
---
--- play unknown known history@((g,m):_) Initial
---   | nPegs m < arity
---   , (u:_) <- fromConfig g `intersect` unknown
---   , (c:_) <- unknown \\ fromConfig g
---     = Swap g u c
---   | otherwise = error $ show (unknown,known,history)
---
--- play unknown known history strategy = error $ show (unknown,known,history,strategy)
---
--- foo = let cfg =
---           s1         = play alphabet [] [] undefined
---           r1@(g1,m1) = eval cfg s1
---           s2         = play alphabet [] [r1] s1
---           r2@(g2,m2) = eval cfg s2
---           s3         = play alphabet [] [r2,r1] s2
---           r3@(g3,m3) = eval cfg s3
---       in
---         s3
---
--- eval :: Config -> Strategy -> Round
--- eval cfg Initial = (guess, match cfg guess) where guess = toConfig (take arity alphabet)
---
--- eval cfg (Swap g u c) = (guess, match cfg guess)
---   where
---     guess = toConfig (map f (fromConfig g))
---     f x = if x == u then c else x
+findColors :: Player KnownPegs
+findColors = do
+  opening <- gets (fromConfig . lastGuess)
+  count <- gets (nPegs . lastMatch)
+  let swapChange removed inserted = do
+        let guess = toConfig [ if peg == removed then inserted else peg | peg <- opening ]
+        feedback <- matchM guess
+        pure (nPegs feedback - count)
+      outside = alphabet \\ opening
+  case (opening, outside) of
+    (insideReference:_, outsideReference:_) -> do
+      let solve = do
+            learnFromCount opening count
+            learnFromCount outside (arity - count)
+            st <- get
+            let insideUnknown = opening `intersect` unknown st
+                outsideUnknown = outside `intersect` unknown st
+                knownScore peg = fromEnum (peg `elem` known st)
+            case (insideUnknown, outsideUnknown) of
+              ([], []) -> pure (known st)
+              (pegs@(_:_), replacement:_) -> do
+                resolveReplacement swapChange replacement pegs
+                solve
+              -- The change is the inserted peg's score minus the removed peg's.
+              (peg:_, []) -> do
+                change <- swapChange peg outsideReference
+                learnPeg peg (knownScore outsideReference - change == 1)
+                solve
+              ([], peg:_) -> do
+                change <- swapChange insideReference peg
+                learnPeg peg (knownScore insideReference + change == 1)
+                solve
+      solve
+    _ -> error "findColors: expected digits both inside and outside the opening guess"
+
+learn :: PegSet -> PegSet -> Player ()
+learn correct wrong = modify $ \st -> st
+  { known = sort (correct ++ known st)
+  , unknown = unknown st \\ (correct ++ wrong)
+  }
+
+learnPeg :: Peg -> Bool -> Player ()
+learnPeg peg correct
+  | correct   = learn [peg] []
+  | otherwise = learn [] [peg]
+
+-- When a side's remaining digits must all have the same score, no swap is needed.
+learnFromCount :: PegSet -> Int -> Player ()
+learnFromCount pegs count = do
+  st <- get
+  let remaining = pegs `intersect` unknown st
+      needed = count - length (pegs `intersect` known st)
+  when (not (null remaining)) $
+    if needed == 0 then learn [] remaining
+    else when (needed == length remaining) (learn remaining [])
+
+-- A zero change ties the removed peg to the replacement. Keep comparing
+-- against the opening guess until a swap determines their common score.
+resolveReplacement :: (Peg -> Peg -> Player Int) -> Peg -> PegSet -> Player ()
+resolveReplacement swapChange replacement = go [replacement]
+  where
+    go equivalent (peg:rest) = do
+      change <- swapChange peg replacement
+      case change of
+        0  -> go (peg:equivalent) rest
+        1  -> learn equivalent [peg]
+        -1 -> learn [peg] equivalent
+        _  -> error "findColors: a single swap changed the color count by more than one"
+    go _ [] = error "findColors: all remaining opening digits matched the replacement despite a mixed color count"
