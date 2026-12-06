@@ -57,11 +57,4 @@ printHistory :: PegSet -> PositionGrid -> History -> IO ()
 printHistory pegs grid history = do
   let maskWrongPegs peg = if peg `elem` pegs then peg else '_'
   forM_ (reverse history) $ \roundEntry@(guess, feedback) -> do
-    let remaining = remainingHits grid roundEntry
-        note = if remaining < nPos feedback
-               then printf "    (%d still to place)" remaining
-               else ""
-    printf "%s    [%d/%d]%s\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback) (note :: String)
-
-printPossibleSolutions :: PositionGrid -> IO ()
-printPossibleSolutions grid = printf "\t\t%s\n" (intercalate "    " grid)
+    printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)
