@@ -1,0 +1,306 @@
+module Mastermind.Inference where
+
+import Control.Monad.State.Strict (State, get, put)
+import Data.List
+import Data.Maybe (listToMaybe)
+import Data.Ord (comparing)
+import Mastermind.Types
+
+data Knowledge = Knowledge
+  { history :: History
+  , solutions :: PositionGrid
+  , phase :: Phase
+  }
+  deriving (Show)
+
+data Phase = DiscoverColors ColorKnowledge | ResolvePositions PegSet
+  deriving (Show)
+
+data ColorKnowledge = ColorKnowledge
+  { present :: PegSet
+  , absent :: PegSet
+  , equivalent :: [(Peg, Peg)]
+  }
+  deriving (Eq, Show)
+
+type InferenceEngine a = State Knowledge a
+
+initialKnowledge :: Knowledge
+initialKnowledge = Knowledge [] (replicate arity alphabet) (DiscoverColors (ColorKnowledge [] [] []))
+
+unambiguous :: PositionGrid -> Maybe Config
+unambiguous grid = do
+  pegs <- traverse onlyPeg grid
+  either (const Nothing) Just (toConfig' pegs)
+  where
+    onlyPeg [peg] = Just peg
+    onlyPeg _     = Nothing
+
+-- Consume the guess that was actually played. Once the colors are known,
+-- every earlier round also serves as a positional clue.
+newRound :: Round -> InferenceEngine PositionGrid
+newRound entry = do
+  knowledge <- get
+  let earlier = history knowledge
+      rounds = entry : earlier
+      nextPhase = case phase knowledge of
+        DiscoverColors colors ->
+          let learned = learnColors entry earlier colors
+          in if length (present learned) == arity
+             then ResolvePositions (sort (present learned))
+             else DiscoverColors learned
+        resolved -> resolved
+      grid = case nextPhase of
+        DiscoverColors colors -> replicate arity (alphabet \\ absent colors)
+        ResolvePositions pegs -> inferPositions pegs rounds
+  put (Knowledge rounds grid nextPhase)
+  pure grid
+
+-- Choosing a guess leaves Knowledge unchanged, so a manual player can
+-- ignore a suggestion. The first guess starts the color search.
+makeGuess :: InferenceEngine Guess
+makeGuess = do
+  knowledge <- get
+  pure $ case unambiguous (solutions knowledge) of
+    Just config -> config
+    Nothing -> case (phase knowledge, history knowledge) of
+      (DiscoverColors _, []) -> toConfig (take arity alphabet)
+      (DiscoverColors colors, latest:earlier) -> colorGuess colors latest earlier
+      (ResolvePositions _, rounds) -> positionGuess (solutions knowledge) rounds
+
+oldestRound :: Round -> History -> Round
+oldestRound = foldl' (\_ roundEntry -> roundEntry)
+
+learnColors :: Round -> History -> ColorKnowledge -> ColorKnowledge
+learnColors entry earlier = refine . observeSwap
+  where
+    (opening, baseline) = oldestRound entry earlier
+    current = fromConfig (fst entry)
+    original = fromConfig opening
+    observeSwap colors = case (original \\ current, current \\ original) of
+      ([removed], [inserted]) -> case nPegs (snd entry) - nPegs baseline of
+          1  -> markColors [inserted] [removed] colors
+          -1 -> markColors [removed] [inserted] colors
+          0  -> colors { equivalent = equivalent colors `union` [(removed, inserted)] }
+          _ -> colors
+      _ -> colors
+
+    counts = (alphabet, arity) : [ (fromConfig guess, nPegs score) | (guess, score) <- entry : earlier ]
+    refine colors
+      | updated == colors = colors
+      | otherwise         = refine updated
+      where
+        counted = foldl' learnFromCount colors counts
+        updated = foldl' propagateTie counted (equivalent colors)
+
+markColors :: PegSet -> PegSet -> ColorKnowledge -> ColorKnowledge
+markColors correct wrong colors = colors
+  { present = present colors `union` correct
+  , absent = absent colors `union` wrong
+  }
+
+-- If a guess still needs no colors, its unresolved digits are absent.
+-- If it needs every unresolved digit, they are all present.
+learnFromCount :: ColorKnowledge -> (PegSet, Int) -> ColorKnowledge
+learnFromCount colors (pegs, count)
+  | needed == 0                = markColors [] unresolved colors
+  | needed == length unresolved = markColors unresolved [] colors
+  | otherwise                  = colors
+  where
+    unresolved = pegs \\ (present colors ++ absent colors)
+    needed = count - length (pegs `intersect` present colors)
+
+-- An unchanged count under a one-color swap means both colors share the
+-- same status. Learning either end of a tie also classifies the other.
+propagateTie :: ColorKnowledge -> (Peg, Peg) -> ColorKnowledge
+propagateTie colors (removed, inserted)
+  | any (`elem` present colors) pegs = markColors pegs [] colors
+  | any (`elem` absent colors) pegs  = markColors [] pegs colors
+  | otherwise                        = colors
+  where pegs = [removed, inserted]
+
+colorGuess :: ColorKnowledge -> Round -> History -> Guess
+colorGuess colors latest earlier = case chooseSwap of
+  Just (removed, inserted) ->
+    let pegs = [ if peg == removed then inserted else peg | peg <- inside ]
+    in arrangeGuess (fst latest) tried pegs
+  Nothing -> error "makeGuess: inconsistent color clues"
+  where
+    inside = fromConfig (fst (oldestRound latest earlier))
+    outside = alphabet \\ inside
+    unknown = alphabet \\ (present colors ++ absent colors)
+    tried = foldl' (\slots (guess, _) -> zipWith union slots (map pure (fromConfig guess)))
+                   (replicate arity []) (latest : earlier)
+    -- Keep testing the same replacement after a tie, using a fresh peg
+    -- from the opening each time. Once one side is known, use it as a reference.
+    chooseSwap = case (inside `intersect` unknown, outside `intersect` unknown) of
+      ([], peg:_) -> fmap (\reference -> (reference, peg)) (listToMaybe inside)
+      (peg:_, []) -> fmap (\reference -> (peg, reference)) (listToMaybe outside)
+      (pegs, replacement:_) ->
+        listToMaybe [ (peg, replacement) | peg <- pegs, (peg, replacement) `notElem` equivalent colors ]
+      ([], []) -> Nothing
+
+-- Prefer rotating the latest guess left, unless another arrangement tries
+-- more previously unseen peg-position pairs.
+arrangeGuess :: Guess -> [PegSet] -> PegSet -> Guess
+arrangeGuess previous tried pegs
+  | preferredRepeats == 0 || preferredRepeats <= repeats best = toConfig preferred
+  | otherwise = toConfig best
+  where
+    rotated = drop 1 (fromConfig previous) ++ take 1 (fromConfig previous)
+    replacements = zip (rotated \\ pegs) (pegs \\ rotated)
+    preferred = [ maybe peg id (lookup peg replacements) | peg <- rotated ]
+    repeats = length . filter id . zipWith (flip elem) tried
+    preferredRepeats = repeats preferred
+    best = minimumBy (comparing repeats) (permutations pegs)
+
+-- Follow the grid slot by slot, using each color at most once. Take the
+-- first legal order we have not played, so repeated suggestions make progress
+-- even when feedback leaves the grid unchanged.
+positionGuess :: PositionGrid -> History -> Guess
+positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
+  Just pegs -> toConfig pegs
+  Nothing   -> error "makeGuess: no untried guess fits the position grid"
+  where
+    played = map (fromConfig . fst) rounds
+    arrangements [] = [[]]
+    arrangements (choices:rest) =
+      [ peg : suffix | peg <- choices, suffix <- arrangements (map (delete peg) rest) ]
+
+data HitClue = HitClue { hitsNeeded :: Int
+                       , cluePlacements :: [Placement]
+                       }
+  deriving (Eq)
+
+remainingHits :: PositionGrid -> Round -> Int
+remainingHits grid = hitsNeeded . reduceClue grid . guessClue
+
+guessClue :: Round -> HitClue
+guessClue (guess, feedback) = HitClue (nPos feedback) (zip [0..] (fromConfig guess))
+
+-- Write each guess as an exact count of the placements that still need to
+-- match. A crossed-out placement contributes zero. A confirmed placement
+-- contributes one only when the guess puts that peg in its confirmed slot.
+-- In the example below, underscores mark digits outside the known colors.
+--
+--   4____ [1/1]
+--   __34_ [1/2]
+--
+-- The first row fixes 4 in slot 1. Cross out 4 in slot 4 in the second row.
+-- That row still needs one hit, so its only remaining candidate, 3 in slot 3,
+-- must be correct.
+reduceClue :: PositionGrid -> HitClue -> HitClue
+reduceClue grid = reduce
+  where
+    slots = zip [0..] grid
+    available = [ (pos, peg) | (pos, choices) <- slots, peg <- choices ]
+    fixed = [ (pos, peg) | (pos, [peg]) <- slots ]
+    reduce (HitClue hits cells) = HitClue (hits - length confirmed) (possible \\ confirmed)
+      where
+        possible = cells `intersect` available
+        confirmed = possible `intersect` fixed
+
+-- Start with every known color penciled into every slot. Revisit the guesses
+-- whenever a deduction changes the grid. A newly fixed peg can cross out
+-- candidates in several earlier guesses and make their hit counts decisive.
+inferPositions :: PegSet -> History -> PositionGrid
+inferPositions pegs history = refine (replicate arity pegs) (map guessClue history)
+  where
+    refine grid previousClues
+      | nextGrid == grid = grid
+      | otherwise        = refine nextGrid clues
+      where
+        clues = expandClues (map (reduceClue grid) previousClues)
+        deductions = collectDeductions pegs grid clues
+        nextGrid = applyDeductions grid clues deductions
+
+collectDeductions :: PegSet -> PositionGrid -> [HitClue] -> ([Placement], [Placement])
+collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
+  where
+    byPosition = zip [0..] grid
+    byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
+    -- If slot 2 has only 7 left, fix 7 there. The same follows if slot 2
+    -- is the only place where 7 remains, even if it has other candidates.
+    singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
+           ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
+    pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
+    (locks, exclusions) = unzip (map clueDeductions clues)
+
+applyDeductions :: PositionGrid -> [HitClue] -> ([Placement], [Placement]) -> PositionGrid
+applyDeductions grid clues (fixed, ruledOut) =
+  [ [ peg | peg <- choices
+          , let placement = (pos, peg)
+          , placement `notElem` ruledOut
+          , all (compatible placement) fixed
+          , all (leavesEnoughHits placement) clues ]
+  | (pos, choices) <- zip [0..] grid ]
+
+compatible :: Placement -> Placement -> Bool
+compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
+  left == right || (leftPos /= rightPos && leftPeg /= rightPeg)
+
+-- If exactly one of 2 in slot 1 and 7 in slot 3 must hit, 7 cannot go in
+-- slot 1. It would take the slot needed by 2 and the color needed by slot 3,
+-- leaving zero possible hits in the clue.
+leavesEnoughHits :: Placement -> HitClue -> Bool
+leavesEnoughHits placement (HitClue hits cells) =
+  length (filter (compatible placement) cells) >= hits
+
+-- If slots 2 and 5 both have just {2,7} left, those two slots use up both
+-- colors. Cross 2 and 7 out of every other slot. Reading the grid the other
+-- way, if 2 and 7 occur only in slots 2 and 5, cross out every other color
+-- from those two slots.
+pairEliminations :: (Eq a, Eq b) => [(a, [b])] -> [(a, b)]
+pairEliminations rows =
+  [ (other, choice)
+  | ((first, [a,b]):rest) <- tails rows
+  , (second, choices) <- rest, choices == [a,b]
+  , (other, candidates) <- rows, other /= first, other /= second
+  , choice <- candidates, choice == a || choice == b
+  ]
+
+-- If a guess already has all its hits, cross out its remaining placements.
+-- If it still needs two hits and only two placements remain, confirm both.
+-- These rules also handle a fresh zero-hit guess or a guess with every
+-- matching color in its correct slot.
+clueDeductions :: HitClue -> ([Placement], [Placement])
+clueDeductions (HitClue hits cells)
+  | hits == 0            = ([], cells)
+  | hits == length cells = (cells, [])
+  | otherwise           = ([], [])
+
+-- Keep exact counts we infer so they can be compared with later clues.
+-- For example, two hits among A, B, C, D and one among A, B give a new
+-- one-hit clue over C and D. Each new clue uses a subset of an earlier one.
+expandClues :: [HitClue] -> [HitClue]
+expandClues = extend [] . nub . filter (not . null . cluePlacements)
+  where
+    extend checked [] = checked
+    extend checked (clue:pending) = extend (clue:checked) (newClues ++ pending)
+      where
+        newClues = nub [ derived
+                       | other <- checked, derived <- compareClues clue other
+                       , not (null (cluePlacements derived))
+                       , derived `notElem` (clue:checked), derived `notElem` pending ]
+
+-- The shared placements supply at most the smaller hit count and at least
+-- the hits that cannot fit in either guess's unshared placements. When both
+-- bounds agree, subtract the shared hits to get an exact count on each side.
+compareClues :: HitClue -> HitClue -> [HitClue]
+compareClues (HitClue leftHits left) (HitClue rightHits right)
+  | null shared || lowerBound /= upperBound = []
+  | otherwise = [ HitClue lowerBound shared
+                , HitClue (leftHits - lowerBound) leftOnly
+                , HitClue (rightHits - lowerBound) rightOnly ]
+  where
+    shared = left `intersect` right
+    leftOnly = left \\ shared
+    rightOnly = right \\ shared
+    upperBound = minimum [leftHits, rightHits, length shared]
+    lowerBound = maximum [leftHits - length leftOnly, rightHits - length rightOnly, conflictBound]
+    -- If two one-hit clues differ only by 7 in slot 1 versus 7 in slot 2,
+    -- the two placements must have equal truth values. They cannot both hit,
+    -- so the shared placements supply the entire hit count.
+    conflictBound = case (leftOnly, rightOnly) of
+      ([a], [b]) | leftHits == rightHits, not (compatible a b) -> leftHits
+      _ -> 0
