@@ -41,7 +41,8 @@ main = do
 
 main' :: Config -> Knowledge -> IO ()
 main' cfg st = do
-  let guess    = evalState makeGuess st
+  guess <- readGuess
+  let -- guess = evalState makeGuess st
       m        = match cfg guess
       r        = (guess, m)
       (s, st') = runState (newRound r) st
@@ -52,6 +53,15 @@ main' cfg st = do
     _                                    -> pure ()
   when (isNothing (unambiguous s)) (main' cfg st')
 
+readGuess :: IO Guess
+readGuess = do
+  putStr "guess> " >> hFlush stdout
+  l <- getLine
+  case words l of
+    []    -> readGuess
+    (w:_) -> case toConfig' w of
+      Left err -> printf "*** %s\n" err >> readGuess
+      Right guess -> pure guess
 
 printHistory :: PegSet -> History -> IO ()
 printHistory pegs hst = do
