@@ -1,12 +1,10 @@
-{-# LANGUAGE TypeOperators #-}
-
 module Main ( main ) where
 
 import Combinatorics
 import Control.Monad
-import Control.Monad.Except
 import Control.Monad.RWS
 import Data.List
+import Data.Maybe (isNothing)
 import Data.Ord (comparing)
 import Data.String
 import System.IO
@@ -27,12 +25,12 @@ newtype Config = Config { fromConfig :: [Peg] }
 toConfig :: [Peg] -> Config
 toConfig = either error id . toConfig'
 
-toConfig' :: (MonadError e m, e ~ String) => [Peg] -> m Config
+toConfig' :: [Peg] -> Either String Config
 toConfig' xs
-  | length xs /= arity             = throwError "toConfig: incorrect number of digits"
-  | nub xs /= xs                   = throwError "toConfig: duplicate digits"
-  | not (all (`elem` alphabet) xs) = throwError "toConfig: invalid digits"
-  | otherwise                      = pure (Config xs)
+  | length xs /= arity             = Left "toConfig: incorrect number of digits"
+  | nub xs /= xs                   = Left "toConfig: duplicate digits"
+  | not (all (`elem` alphabet) xs) = Left "toConfig: invalid digits"
+  | otherwise                      = Right (Config xs)
 
 genConfig :: IO Config
 genConfig = genConfig' arity []
@@ -51,6 +49,7 @@ type Guess = Config
 
 type Round = (Guess, Match)
 
+-- Rounds in chronological order, oldest first.
 type History = [Round]
 
 data Match = Match { nPos :: !Int   -- | correctly positioned pegs
@@ -79,55 +78,63 @@ main = do
   genConfig >>= main' []
 
 main' :: History -> Config -> IO ()
-main' history' cfg = do
+main' history cfg = do
   putStr "guess> " >> hFlush stdout
   l <- getLine
   case words l of
-    []    -> main' history' cfg
+    []    -> main' history cfg
     (w:_) -> case toConfig' w of
-               Left err -> printf "*** %s\n" err >> main' history' cfg
-               Right x -> do
-                 let m       = match cfg x
-                     history = (x, m) : history'
-                     space   = validConfigs history
-                 printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig x) (nPos m) (nPegs m) (length space)
-                 when (nPos m < arity) $ do
-                   when (firstTimeAllColors history) (printHistory history)
-                   solved <- printPossibleSolutions history
-                   unless solved (main' history cfg)
+      Left err -> printf "*** %s\n" err >> main' history cfg
+      Right guess -> do
+        let feedback = match cfg guess
+            updatedHistory = history ++ [(guess, feedback)]
+            solutionCount = length (validConfigs updatedHistory)
+        printf "%s    %d / %d    (%d possible solutions)\n" (fromConfig guess) (nPos feedback) (nPegs feedback) solutionCount
+        when (nPos feedback < arity) $
+          continueWithHints (isNothing (historyColors history)) updatedHistory cfg
 
-firstTimeAllColors :: History -> Bool
-firstTimeAllColors h
-  | ((_,m):hs) <- h, nPegs m == arity
-  , all (< arity) [ nPegs m' | (_,m') <- hs ]
-              = True
-  | otherwise = False
+continueWithHints :: Bool -> History -> Config -> IO ()
+continueWithHints showHistory history cfg = case analyzeHistory history of
+  Nothing -> main' history cfg
+  Just (pegs, grid) -> do
+    when showHistory (printHistory pegs grid history)
+    printPossibleSolutions grid
+    unless (all ((== 1) . length) grid) (main' history cfg)
 
-printHistory :: History -> IO ()
-printHistory history = forM_ (historyColors history) $ \pegs -> do
-  let grid = inferPositions pegs history
-      maskWrongPegs peg = if peg `elem` pegs then peg else '_'
-  forM_ (sortOn snd history) $ \roundEntry@(guess, feedback) -> do
-    let (remaining, _) = remainingHits grid roundEntry
+analyzeHistory :: History -> Maybe (PegSet, PositionGrid)
+analyzeHistory history = do
+  pegs <- historyColors history
+  pure (pegs, inferPositions pegs history)
+
+printHistory :: PegSet -> PositionGrid -> History -> IO ()
+printHistory pegs grid history = do
+  let maskWrongPegs peg = if peg `elem` pegs then peg else '_'
+  forM_ history $ \roundEntry@(guess, feedback) -> do
+    let remaining = remainingHits grid roundEntry
         note = if remaining < nPos feedback
                then printf "    (%d still to place)" remaining
                else ""
     printf "%s    [%d/%d]%s\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback) (note :: String)
 
-printPossibleSolutions :: History -> IO Bool
-printPossibleSolutions history = case historyColors history of
-  Nothing -> pure False
-  Just pegs -> do
-    let grid = inferPositions pegs history
-    printf "\t\t%s\n" (intercalate "    " grid)
-    pure (all ((== 1) . length) grid)
+printPossibleSolutions :: PositionGrid -> IO ()
+printPossibleSolutions grid = printf "\t\t%s\n" (intercalate "    " grid)
 
 historyColors :: History -> Maybe PegSet
 historyColors history = sort . fromConfig . fst <$> find ((== arity) . nPegs . snd) history
 
 type Placement = (Int, Peg)
 type PositionGrid = [PegSet]
-type HitClue = (Int, [Placement])
+
+data HitClue = HitClue { hitsNeeded :: Int
+                       , cluePlacements :: [Placement]
+                       }
+  deriving (Eq)
+
+remainingHits :: PositionGrid -> Round -> Int
+remainingHits grid = hitsNeeded . reduceClue grid . guessClue
+
+guessClue :: Round -> HitClue
+guessClue (guess, feedback) = HitClue (nPos feedback) (zip [0..] (fromConfig guess))
 
 -- Write each guess as an exact count of the placements that still need to
 -- match. A crossed-out placement contributes zero. A confirmed placement
@@ -140,19 +147,13 @@ type HitClue = (Int, [Placement])
 -- The first row fixes 4 in slot 1. Cross out 4 in slot 4 in the second row.
 -- That row still needs one hit, so its only remaining candidate, 3 in slot 3,
 -- must be correct.
-remainingHits :: PositionGrid -> Round -> HitClue
-remainingHits grid = reduceClue grid . guessClue
-
-guessClue :: Round -> HitClue
-guessClue (guess, feedback) = (nPos feedback, zip [0..] (fromConfig guess))
-
 reduceClue :: PositionGrid -> HitClue -> HitClue
 reduceClue grid = reduce
   where
     slots = zip [0..] grid
     available = [ (pos, peg) | (pos, choices) <- slots, peg <- choices ]
     fixed = [ (pos, peg) | (pos, [peg]) <- slots ]
-    reduce (hits, cells) = (hits - length confirmed, possible \\ confirmed)
+    reduce (HitClue hits cells) = HitClue (hits - length confirmed) (possible \\ confirmed)
       where
         possible = cells `intersect` available
         confirmed = possible `intersect` fixed
@@ -167,22 +168,30 @@ inferPositions pegs history = refine (replicate arity pegs) (map guessClue histo
       | nextGrid == grid = grid
       | otherwise        = refine nextGrid clues
       where
-        byPosition = zip [0..] grid
-        byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
-        -- If slot 2 has only 7 left, fix 7 there. The same follows if slot 2
-        -- is the only place where 7 remains, even if it has other candidates.
-        singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
-               ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
-        pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
         clues = expandClues (map (reduceClue grid) previousClues)
-        (locks, exclusions) = unzip (map clueDeductions clues)
-        fixed = singles ++ concat locks
-        ruledOut = pairs ++ concat exclusions
-        nextGrid = [ [ peg | peg <- choices
-                           , (pos, peg) `notElem` ruledOut
-                           , all (compatible (pos, peg)) fixed
-                           , all (leavesEnoughHits (pos, peg)) clues ]
-                   | (pos, choices) <- byPosition ]
+        deductions = collectDeductions pegs grid clues
+        nextGrid = applyDeductions grid clues deductions
+
+collectDeductions :: PegSet -> PositionGrid -> [HitClue] -> ([Placement], [Placement])
+collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
+  where
+    byPosition = zip [0..] grid
+    byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
+    -- If slot 2 has only 7 left, fix 7 there. The same follows if slot 2
+    -- is the only place where 7 remains, even if it has other candidates.
+    singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
+           ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
+    pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
+    (locks, exclusions) = unzip (map clueDeductions clues)
+
+applyDeductions :: PositionGrid -> [HitClue] -> ([Placement], [Placement]) -> PositionGrid
+applyDeductions grid clues (fixed, ruledOut) =
+  [ [ peg | peg <- choices
+          , let placement = (pos, peg)
+          , placement `notElem` ruledOut
+          , all (compatible placement) fixed
+          , all (leavesEnoughHits placement) clues ]
+  | (pos, choices) <- zip [0..] grid ]
 
 compatible :: Placement -> Placement -> Bool
 compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
@@ -192,7 +201,7 @@ compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
 -- slot 1. It would take the slot needed by 2 and the color needed by slot 3,
 -- leaving zero possible hits in the clue.
 leavesEnoughHits :: Placement -> HitClue -> Bool
-leavesEnoughHits placement (hits, cells) =
+leavesEnoughHits placement (HitClue hits cells) =
   length (filter (compatible placement) cells) >= hits
 
 -- If slots 2 and 5 both have just {2,7} left, those two slots use up both
@@ -213,7 +222,7 @@ pairEliminations rows =
 -- These rules also handle a fresh zero-hit guess or a guess with every
 -- matching color in its correct slot.
 clueDeductions :: HitClue -> ([Placement], [Placement])
-clueDeductions (hits, cells)
+clueDeductions (HitClue hits cells)
   | hits == 0            = ([], cells)
   | hits == length cells = (cells, [])
   | otherwise           = ([], [])
@@ -222,22 +231,25 @@ clueDeductions (hits, cells)
 -- For example, two hits among A, B, C, D and one among A, B give a new
 -- one-hit clue over C and D. Each new clue uses a subset of an earlier one.
 expandClues :: [HitClue] -> [HitClue]
-expandClues = extend [] . nub . filter (not . null . snd)
+expandClues = extend [] . nub . filter (not . null . cluePlacements)
   where
     extend checked [] = checked
     extend checked (clue:pending) = extend (clue:checked) (newClues ++ pending)
       where
-        newClues = nub [ derived | other <- checked, derived <- compareClues clue other
-                                , not (null (snd derived))
-                                , derived `notElem` (clue:checked), derived `notElem` pending ]
+        newClues = nub [ derived
+                       | other <- checked, derived <- compareClues clue other
+                       , not (null (cluePlacements derived))
+                       , derived `notElem` (clue:checked), derived `notElem` pending ]
 
 -- The shared placements supply at most the smaller hit count and at least
 -- the hits that cannot fit in either guess's unshared placements. When both
 -- bounds agree, subtract the shared hits to get an exact count on each side.
 compareClues :: HitClue -> HitClue -> [HitClue]
-compareClues (leftHits, left) (rightHits, right)
+compareClues (HitClue leftHits left) (HitClue rightHits right)
   | null shared || lowerBound /= upperBound = []
-  | otherwise = [(lowerBound, shared), (leftHits - lowerBound, leftOnly), (rightHits - lowerBound, rightOnly)]
+  | otherwise = [ HitClue lowerBound shared
+                , HitClue (leftHits - lowerBound) leftOnly
+                , HitClue (rightHits - lowerBound) rightOnly ]
   where
     shared = left `intersect` right
     leftOnly = left \\ shared
@@ -270,8 +282,7 @@ type Matcher = Guess -> Match
 
 data State = State { known :: KnownPegs
                    , unknown :: UnknownPegs
-                   , lastGuess :: Config
-                   , lastMatch :: Match
+                   , lastRound :: Round
                    , triedPositions :: [PegSet]
                    }
   deriving (Eq, Show)
@@ -281,54 +292,54 @@ type Player a = RWS Matcher History State a
 play :: IO ()
 play = do
   cfg <- genConfig
-  let (_, _, history) = runPlayer (match cfg) (findColors >>= matchM . toConfig)
-  printHistory history
-  solved <- printPossibleSolutions history
-  unless solved (main' history cfg)
+  let (_, _, history) = runPlayer (match cfg) (gets lastRound >>= findColors >>= matchM . toConfig)
+  continueWithHints True history cfg
 
 runPlayer :: Matcher -> Player a -> (a, State, History)
 runPlayer matcher player = runPlayerFrom opening matcher player
   where opening = toConfig (take arity alphabet)
 
 runPlayerFrom :: Guess -> Matcher -> Player a -> (a, State, History)
-runPlayerFrom opening matcher player = runRWS play matcher initial
+runPlayerFrom opening matcher player = runRWS start matcher initial
   where
-    feedback = matcher opening
-    initial = State [] alphabet opening feedback (map pure (fromConfig opening))
-    play = tell [(opening, feedback)] >> player
+    openingRound = (opening, matcher opening)
+    initial = State [] alphabet openingRound (map pure (fromConfig opening))
+    start = tell [openingRound] >> player
 
 matchM :: Guess -> Player Match
 matchM guess = do
   feedback <- reader ($ guess)
+  let roundEntry = (guess, feedback)
   modify $ \st -> st
-    { lastGuess = guess
-    , lastMatch = feedback
+    { lastRound = roundEntry
     , triedPositions = zipWith union (triedPositions st) (map pure (fromConfig guess))
     }
-  tell [(guess, feedback)]
+  tell [roundEntry]
   pure feedback
 
-arrangeGuess :: PegSet -> Player Guess
-arrangeGuess pegs = do
-  st <- get
-  let previous = fromConfig (lastGuess st)
-      rotated = drop 1 previous ++ take 1 previous
-      replacements = zip (rotated \\ pegs) (pegs \\ rotated)
-      preferred = [ maybe peg id (lookup peg replacements) | peg <- rotated ]
-      repeats = length . filter id . zipWith (flip elem) (triedPositions st)
-      preferredRepeats = repeats preferred
-      best = minimumBy (comparing repeats) (permutations pegs)
-  -- Keep the left rotation whenever it is as good as the best permutation.
-  pure . toConfig $ if preferredRepeats == 0 || preferredRepeats <= repeats best
-                    then preferred
-                    else best
+-- Keep the left rotation whenever it is as good as the best permutation.
+arrangeGuess :: Guess -> [PegSet] -> PegSet -> Guess
+arrangeGuess previousGuess tried pegs
+  | preferredRepeats == 0 || preferredRepeats <= repeats best = toConfig preferred
+  | otherwise = toConfig best
+  where
+    previous = fromConfig previousGuess
+    rotated = drop 1 previous ++ take 1 previous
+    replacements = zip (rotated \\ pegs) (pegs \\ rotated)
+    preferred = [ maybe peg id (lookup peg replacements) | peg <- rotated ]
+    repeats = length . filter id . zipWith (flip elem) tried
+    preferredRepeats = repeats preferred
+    best = minimumBy (comparing repeats) (permutations pegs)
 
-findColors :: Player KnownPegs
-findColors = do
-  opening <- gets (fromConfig . lastGuess)
-  count <- gets (nPegs . lastMatch)
-  let swapChange removed inserted = do
-        guess <- arrangeGuess [ if peg == removed then inserted else peg | peg <- opening ]
+findColors :: Round -> Player KnownPegs
+findColors (openingGuess, openingFeedback) = do
+  let opening = fromConfig openingGuess
+      count = nPegs openingFeedback
+      -- Compare color counts with the opening round and rotate the latest guess.
+      swapChange removed inserted = do
+        st <- get
+        let pegs = [ if peg == removed then inserted else peg | peg <- opening ]
+            guess = arrangeGuess (fst (lastRound st)) (triedPositions st) pegs
         feedback <- matchM guess
         pure (nPegs feedback - count)
       outside = alphabet \\ opening
