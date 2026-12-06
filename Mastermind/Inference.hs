@@ -1,6 +1,6 @@
 module Mastermind.Inference where
 
-import Control.Monad.State.Strict (State, get, put)
+import Control.Monad.State.Strict
 import Data.List
 import Data.Maybe (listToMaybe)
 import Data.Ord (comparing)
@@ -23,7 +23,7 @@ data ColorKnowledge = ColorKnowledge
   }
   deriving (Eq, Show)
 
-type InferenceEngine a = State Knowledge a
+type InferenceEngine = StateT Knowledge
 
 initialKnowledge :: Knowledge
 initialKnowledge = Knowledge [] (replicate arity alphabet) (DiscoverColors (ColorKnowledge [] [] []))
@@ -38,7 +38,7 @@ unambiguous grid = do
 
 -- Consume the guess that was actually played. Once the colors are known,
 -- every earlier round also serves as a positional clue.
-newRound :: Round -> InferenceEngine PositionGrid
+newRound :: Monad m => Round -> InferenceEngine m PositionGrid
 newRound entry = do
   knowledge <- get
   let earlier = history knowledge
@@ -58,7 +58,7 @@ newRound entry = do
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
 -- ignore a suggestion. The first guess starts the color search.
-makeGuess :: InferenceEngine Guess
+makeGuess :: Monad m => InferenceEngine m Guess
 makeGuess = do
   knowledge <- get
   pure $ case unambiguous (solutions knowledge) of
@@ -204,7 +204,7 @@ reduceClue grid = reduce
 -- whenever a deduction changes the grid. A newly fixed peg can cross out
 -- candidates in several earlier guesses and make their hit counts decisive.
 inferPositions :: PegSet -> History -> PositionGrid
-inferPositions pegs history = refine (replicate arity pegs) (map guessClue history)
+inferPositions pegs hst = refine (replicate arity pegs) (map guessClue hst)
   where
     refine grid previousClues
       | nextGrid == grid = grid

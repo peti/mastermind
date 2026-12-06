@@ -1,5 +1,6 @@
 module Mastermind.Types where
 
+import Combinatorics
 import Data.List (intersect, nub)
 import Data.String (IsString(..))
 
@@ -27,6 +28,15 @@ toConfig' xs
 
 instance IsString Config where
   fromString = toConfig
+
+configSpace :: [Config]
+configSpace = toConfig <$> variate arity alphabet
+
+validConfigs :: History -> [Config]
+validConfigs hst = [ cfg | cfg <- configSpace, isValid cfg ]
+  where
+    isValid :: Config -> Bool
+    isValid cfg = and [ match cfg guess == m | (guess, m) <- hst ]
 
 type Guess = Config
 
