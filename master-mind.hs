@@ -48,13 +48,13 @@ main' cfg st = do
   printf "%s    %d / %d    %s\n" (fromConfig guess) (nPos m) (nPegs m) (show s)
   case (phase st, phase st') of
     (DiscoverColors _, DiscoverColors _) -> pure ()
-    (DiscoverColors _, _)                -> printHistory (foldr union [] s) s (history st')
+    (DiscoverColors _, _)                -> printHistory (foldr union [] s) (history st')
     _                                    -> pure ()
   when (isNothing (unambiguous s)) (main' cfg st')
 
 
-printHistory :: PegSet -> PositionGrid -> History -> IO ()
-printHistory pegs grid history = do
+printHistory :: PegSet -> History -> IO ()
+printHistory pegs hst = do
   let maskWrongPegs peg = if peg `elem` pegs then peg else '_'
-  forM_ (reverse history) $ \roundEntry@(guess, feedback) -> do
+  forM_ (reverse hst) $ \(guess, feedback) -> do
     printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)
