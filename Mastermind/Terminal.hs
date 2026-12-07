@@ -48,8 +48,8 @@ withCurses action = do
     else pure Nothing
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Bool -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess showHints requiredColors scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
+readGuess showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
   where
     knownColors = nub (concat grid)
     rounds = map fst scored
@@ -83,6 +83,7 @@ readGuess showHints requiredColors scored grid = edit initialDigits initialCurso
       case key of
         -1 -> pure Nothing
         27 -> pure Nothing
+        9  -> edit (fromConfig suggestion) cursor "" page
         10 -> case toConfig' digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
           Left _ -> edit digits cursor "Use each digit only once." page

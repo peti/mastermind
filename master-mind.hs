@@ -42,9 +42,9 @@ main = do
       forM_ (reverse scored) (putStrLn . formatHistoryRound (concat (solutions final)))
     Nothing -> do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
-      void (playRounds cfg (autoMode options) (\_ _ _ -> readLineGuess) printRound [] initialKnowledge)
+      void (playRounds cfg (autoMode options) (\_ _ _ _ -> readLineGuess) printRound [] initialKnowledge)
 
-playRounds :: Config -> AutoMode -> (PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
+playRounds :: Config -> AutoMode -> (Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
            -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
            -> Knowledge -> IO ([ScoredRound], Knowledge)
 playRounds cfg mode prompt report scored knowledge =
@@ -56,8 +56,9 @@ playRounds cfg mode prompt report scored knowledge =
           requiredColors = case phase knowledge of
             DiscoverColors partial -> present partial
             ResolvePositions pegs -> pegs
-      guess <- if automated then pure (Just (evalState makeGuess knowledge))
-                            else prompt requiredColors scored (solutions knowledge)
+          suggestion = evalState makeGuess knowledge
+      guess <- if automated then pure (Just suggestion)
+                            else prompt suggestion requiredColors scored (solutions knowledge)
       case guess of
         Nothing -> pure (scored, knowledge)
         Just submitted -> do
