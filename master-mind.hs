@@ -3,71 +3,75 @@ module Main ( main ) where
 import Control.Monad
 import Control.Monad.IO.Class
 import Control.Monad.State.Strict
+import Data.Maybe (isNothing)
 import Mastermind.Inference
 import Mastermind.Terminal
 import Mastermind.Types
+import System.Environment (getArgs)
+import System.Exit (die)
 import System.IO
-import System.Random
 import Text.Printf
 
-genConfig :: MonadIO m => m Config
-genConfig = genConfig' arity []
+data AutoMode = AutoNone | AutoColors | AutoAll
+  deriving (Eq)
 
-genConfig' :: MonadIO m => Int -> [Int] -> m Config
-genConfig' 0 is = return (toConfig (map (alphabet !!) (reverse is)))
-genConfig' n is = do i <- liftIO (randomRIO (0, length alphabet - 1))
-                     if (i `elem` is)
-                       then genConfig' n is
-                       else genConfig' (n-1) (i:is)
+data Options = Options { autoMode :: AutoMode, showHints :: Bool }
+
+parseOptions :: [String] -> Either String Options
+parseOptions = foldM parse (Options AutoColors False)
+  where
+    parse options arg = case arg of
+      "--auto"        -> Right options { autoMode = AutoAll }
+      "--auto=all"    -> Right options { autoMode = AutoAll }
+      "--auto=colors" -> Right options { autoMode = AutoColors }
+      "--auto=none"   -> Right options { autoMode = AutoNone }
+      "--manual"      -> Right options { autoMode = AutoNone }
+      "--hints"       -> Right options { showHints = True }
+      "--hints=yes"   -> Right options { showHints = True }
+      "--hints=no"    -> Right options { showHints = False }
+      _ -> Left ("Invalid option " ++ show arg ++ "\nUsage: master-mind [--auto[=none|colors|all] | --manual] [--hints[=yes|no]]")
 
 main :: IO ()
 main = do
+  options <- getArgs >>= either die pure . parseOptions
   cfg <- genConfig
-  let silent = const (pure ())
-  terminalResult <- withCurses $ flip runStateT initialKnowledge $ do
-    scored <- discover cfg silent []
-    manualRounds cfg readGuess silent scored
+  let session = runStateT (playRounds cfg (autoMode options) (readGuess (showHints options))
+                                      (\_ _ -> pure ()) []) initialKnowledge
+  terminalResult <- if autoMode options == AutoAll then Just <$> session else withCurses session
   case terminalResult of
     Just (scored, final) ->
       forM_ (reverse scored) (putStrLn . formatHistoryRound (concat (solutions final)))
     Nothing -> do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
-      flip evalStateT initialKnowledge $ do
-        scored <- discover cfg printRound []
-        knowledge <- get
-        case phase knowledge of
-          ResolvePositions pegs -> printHistory pegs (history knowledge)
-          DiscoverColors _ -> pure ()
-        void (manualRounds cfg (\_ _ -> readLineGuess) printRound scored)
+      void (evalStateT (playRounds cfg (autoMode options) (\_ _ _ -> readLineGuess) printRound [])
+                       initialKnowledge)
 
-discover :: Config -> (ScoredRound -> IO ()) -> [ScoredRound] -> InferenceEngine IO [ScoredRound]
-discover cfg report scored = do
-  guess <- makeGuess
-  let entry = (guess, match cfg guess)
-  grid <- newRound entry
-  let snapshot = (entry, grid)
-  liftIO (report snapshot)
-  currentPhase <- gets phase
-  case currentPhase of
-    DiscoverColors _ -> discover cfg report (snapshot : scored)
-    ResolvePositions _ -> pure (snapshot : scored)
-
-manualRounds :: Config -> ([ScoredRound] -> PositionGrid -> IO (Maybe Guess))
-             -> (ScoredRound -> IO ()) -> [ScoredRound] -> InferenceEngine IO [ScoredRound]
-manualRounds cfg prompt report scored = do
+playRounds :: Config -> AutoMode -> (Maybe PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
+           -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
+           -> InferenceEngine IO [ScoredRound]
+playRounds cfg mode prompt report scored = do
   gridBefore <- gets solutions
   case unambiguous gridBefore of
     Just _ -> pure scored
     Nothing -> do
-      guess <- liftIO (prompt scored gridBefore)
+      colors <- gets (knownColors . phase)
+      let automated = mode == AutoAll || (mode == AutoColors && isNothing colors)
+      guess <- if automated then Just <$> makeGuess else liftIO (prompt colors scored gridBefore)
       case guess of
         Nothing -> pure scored
         Just submitted -> do
           let entry = (submitted, match cfg submitted)
           grid <- newRound entry
+          updated <- get
           let snapshot = (entry, grid)
-          liftIO (report snapshot)
-          manualRounds cfg prompt report (snapshot : scored)
+              discovered = if isNothing colors
+                           then fmap (\pegs -> (pegs, history updated)) (knownColors (phase updated))
+                           else Nothing
+          liftIO (report snapshot discovered)
+          playRounds cfg mode prompt report (snapshot : scored)
+  where
+    knownColors (DiscoverColors _) = Nothing
+    knownColors (ResolvePositions pegs) = Just pegs
 
 readLineGuess :: IO (Maybe Guess)
 readLineGuess = do
@@ -81,8 +85,10 @@ readLineGuess = do
         Left err -> printf "*** %s\n" err >> readLineGuess
         Right guess -> pure (Just guess)
 
-printRound :: ScoredRound -> IO ()
-printRound = putStrLn . formatRound
+printRound :: ScoredRound -> Maybe (PegSet, History) -> IO ()
+printRound snapshot discovered = do
+  putStrLn (formatRound snapshot)
+  forM_ discovered (uncurry printHistory)
 
 printHistory :: MonadIO m => PegSet -> History -> m ()
 printHistory pegs hst = liftIO $

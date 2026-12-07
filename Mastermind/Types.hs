@@ -1,8 +1,10 @@
 module Mastermind.Types where
 
 import Combinatorics
+import Control.Monad.IO.Class (MonadIO, liftIO)
 import Data.List (intersect, nub)
 import Data.String (IsString(..))
+import System.Random (randomRIO)
 
 type Peg = Char
 type PegSet = [Peg]
@@ -28,6 +30,16 @@ toConfig' xs
 
 instance IsString Config where
   fromString = toConfig
+
+genConfig :: MonadIO m => m Config
+genConfig = genConfig' arity []
+
+genConfig' :: MonadIO m => Int -> [Int] -> m Config
+genConfig' 0 is = return (toConfig (map (alphabet !!) (reverse is)))
+genConfig' n is = do i <- liftIO (randomRIO (0, length alphabet - 1))
+                     if (i `elem` is)
+                       then genConfig' n is
+                       else genConfig' (n-1) (i:is)
 
 configSpace :: [Config]
 configSpace = toConfig <$> variate arity alphabet
