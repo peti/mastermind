@@ -44,7 +44,7 @@ main = do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
       void (playRounds cfg (autoMode options) (\_ _ _ -> readLineGuess) printRound [] initialKnowledge)
 
-playRounds :: Config -> AutoMode -> (Maybe PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
+playRounds :: Config -> AutoMode -> (PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
            -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
            -> Knowledge -> IO ([ScoredRound], Knowledge)
 playRounds cfg mode prompt report scored knowledge =
@@ -53,8 +53,11 @@ playRounds cfg mode prompt report scored knowledge =
     Nothing -> do
       let colors = knownColors (phase knowledge)
           automated = mode == AutoAll || (mode == AutoColors && isNothing colors)
+          requiredColors = case phase knowledge of
+            DiscoverColors partial -> present partial
+            ResolvePositions pegs -> pegs
       guess <- if automated then pure (Just (evalState makeGuess knowledge))
-                            else prompt colors scored (solutions knowledge)
+                            else prompt requiredColors scored (solutions knowledge)
       case guess of
         Nothing -> pure (scored, knowledge)
         Just submitted -> do

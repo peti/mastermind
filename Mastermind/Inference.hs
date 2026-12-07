@@ -36,8 +36,8 @@ unambiguous grid = do
     onlyPeg [peg] = Just peg
     onlyPeg _     = Nothing
 
--- Consume the guess that was actually played. Once the colors are known,
--- every earlier round also serves as a positional clue.
+-- Consume the guess that was actually played and update both the color
+-- knowledge and the positions allowed by all scored rounds.
 newRound :: Round -> InferenceEngine PositionGrid
 newRound entry = do
   knowledge <- get
@@ -51,7 +51,8 @@ newRound entry = do
              else DiscoverColors learned
         resolved -> resolved
       grid = case nextPhase of
-        DiscoverColors colors -> replicate arity (alphabet \\ absent colors)
+        DiscoverColors colors ->
+          inferPositionsWith (present colors) (alphabet \\ absent colors) rounds
         ResolvePositions pegs -> inferPositions pegs rounds
   put (Knowledge rounds grid nextPhase)
   pure grid
@@ -200,27 +201,39 @@ reduceClue grid = reduce
         possible = cells `intersect` available
         confirmed = possible `intersect` fixed
 
--- Start with every known color penciled into every slot. Revisit the guesses
--- whenever a deduction changes the grid. A newly fixed peg can cross out
--- candidates in several earlier guesses and make their hit counts decisive.
 inferPositions :: PegSet -> History -> PositionGrid
-inferPositions pegs hst =
-  fromMaybe (replicate arity []) (refinePositions pegs hst (replicate arity pegs))
+inferPositions pegs = inferPositionsWith pegs pegs
+
+-- Before all colors are known, a slot may include optional colors. Only
+-- confirmed colors are required to appear somewhere in the grid.
+inferPositionsWith :: PegSet -> PegSet -> History -> PositionGrid
+inferPositionsWith required candidates hst =
+  fromMaybe (replicate arity []) (refinePositions required hst (replicate arity candidates))
 
 -- Start from an existing grid to test tentative placements against the
 -- same clues. A tentative grid can contradict the feedback.
 refinePositions :: PegSet -> History -> PositionGrid -> Maybe PositionGrid
-refinePositions pegs hst initialGrid = refine initialGrid (map guessClue hst)
+refinePositions required hst initialGrid = refine restrictedGrid (map guessClue hst)
   where
+    -- If every correct color was a positional hit, each guessed peg is
+    -- either absent or in the slot shown. Two such rounds can rule it out
+    -- entirely if they put it in different slots.
+    colorPositions :: [Placement]
+    colorPositions = [ (pos, peg) | (guess, score) <- hst, nPos score == nPegs score
+                                  , (pos, peg) <- zip [0..] (fromConfig guess) ]
+    restrictedGrid = [ [ peg | peg <- choices, all (allows pos peg) colorPositions ]
+                     | (pos, choices) <- zip [0..] initialGrid ]
+    allows pos peg (guessPos, guessPeg) = peg /= guessPeg || pos == guessPos
+
     refine grid previousClues
-      | any null grid || any (`notElem` concat grid) pegs = Nothing
+      | any null grid || any (`notElem` concat grid) required = Nothing
       | any impossible reduced = Nothing
       | nextGrid == grid       = Just grid
       | otherwise              = refine nextGrid clues
       where
         reduced = map (reduceClue grid) previousClues
         clues = expandClues reduced
-        deductions = collectDeductions pegs grid clues
+        deductions = collectDeductions required grid clues
         nextGrid = applyDeductions grid clues deductions
     impossible (HitClue hits cells) = hits < 0 || hits > length cells
 

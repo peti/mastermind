@@ -48,8 +48,8 @@ withCurses action = do
     else pure Nothing
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Bool -> Maybe PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess showHints colors scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Bool -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
+readGuess showHints requiredColors scored grid = edit initialDigits initialCursor "" 0
   where
     knownColors = nub (concat grid)
     rounds = map fst scored
@@ -61,10 +61,7 @@ readGuess showHints colors scored grid = edit initialDigits initialCursor "" 0
     edit digits cursor message offset = do
       height <- fromIntegral <$> screenHeight
       let assumed = assumePlacements digits grid
-          inferred = case colors of
-            Just pegs -> refinePositions pegs rounds assumed
-            Nothing | any null assumed -> Nothing
-                    | otherwise        -> Just assumed
+          inferred = refinePositions requiredColors rounds assumed
           preview = fromMaybe assumed inferred
           capacity = max 0 (height - 3)
           maxOffset = max 0 (length scored - capacity)
