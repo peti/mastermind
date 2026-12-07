@@ -37,7 +37,7 @@ main' cfg = do
   let m = match cfg guess
   s <- newRound (guess, m)
   seekColors2 <- discoveringColors
-  liftIO (printf "%s    %d / %d    %s\n" (fromConfig guess) (nPos m) (nPegs m) (show s))
+  liftIO (printf "%s    %d / %d    %s\n" (fromConfig guess) (nPos m) (nPegs m) (prettyGrid s))
   when (seekColors1 && not seekColors2) $
     gets history >>= printHistory (foldr union [] s)
   when (isNothing (unambiguous s)) (main' cfg)
@@ -63,3 +63,6 @@ printHistory pegs hst = do
   liftIO $
     forM_ (reverse hst) $ \(guess, feedback) -> do
       printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)
+
+prettyGrid :: PositionGrid -> String
+prettyGrid = intercalate "  "
