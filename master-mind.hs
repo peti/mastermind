@@ -1,14 +1,10 @@
-{-# LANGUAGE FlexibleContexts #-}
-{-# LANGUAGE RankNTypes #-}
 module Main ( main ) where
 
 import Control.Monad
 import Control.Monad.IO.Class
-import Control.Monad.RWS
 import Control.Monad.State.Strict
-import Data.List
-import Data.Maybe
 import Mastermind.Inference
+import Mastermind.Terminal
 import Mastermind.Types
 import System.IO
 import System.Random
@@ -26,43 +22,69 @@ genConfig' n is = do i <- liftIO (randomRIO (0, length alphabet - 1))
 
 main :: IO ()
 main = do
-  printf "I picked %d digits out of %s without repetition.\n" arity alphabet
   cfg <- genConfig
-  void (runStateT (main' cfg) initialKnowledge)
+  let silent = const (pure ())
+  terminalResult <- withCurses $ flip runStateT initialKnowledge $ do
+    scored <- discover cfg silent []
+    manualRounds cfg readGuess silent scored
+  case terminalResult of
+    Just (scored, final) ->
+      forM_ (reverse scored) (putStrLn . formatHistoryRound (concat (solutions final)))
+    Nothing -> do
+      printf "I picked %d digits out of %s without repetition.\n" arity alphabet
+      flip evalStateT initialKnowledge $ do
+        scored <- discover cfg printRound []
+        knowledge <- get
+        case phase knowledge of
+          ResolvePositions pegs -> printHistory pegs (history knowledge)
+          DiscoverColors _ -> pure ()
+        void (manualRounds cfg (\_ _ -> readLineGuess) printRound scored)
 
-main' :: MonadIO m =>  Config -> InferenceEngine m ()
-main' cfg = do
-  seekColors1 <- discoveringColors
-  guess <- if seekColors1 then makeGuess else readGuess
-  let m = match cfg guess
-  s <- newRound (guess, m)
-  seekColors2 <- discoveringColors
-  liftIO (printf "%s    %d / %d    %s\n" (fromConfig guess) (nPos m) (nPegs m) (prettyGrid s))
-  when (seekColors1 && not seekColors2) $
-    gets history >>= printHistory (foldr union [] s)
-  when (isNothing (unambiguous s)) (main' cfg)
+discover :: Config -> (ScoredRound -> IO ()) -> [ScoredRound] -> InferenceEngine IO [ScoredRound]
+discover cfg report scored = do
+  guess <- makeGuess
+  let entry = (guess, match cfg guess)
+  grid <- newRound entry
+  let snapshot = (entry, grid)
+  liftIO (report snapshot)
+  currentPhase <- gets phase
+  case currentPhase of
+    DiscoverColors _ -> discover cfg report (snapshot : scored)
+    ResolvePositions _ -> pure (snapshot : scored)
 
-discoveringColors :: Monad m => InferenceEngine m Bool
-discoveringColors = do st <- gets phase
-                       case st of
-                         DiscoverColors _ -> pure True
-                         _                -> pure False
+manualRounds :: Config -> ([ScoredRound] -> PositionGrid -> IO (Maybe Guess))
+             -> (ScoredRound -> IO ()) -> [ScoredRound] -> InferenceEngine IO [ScoredRound]
+manualRounds cfg prompt report scored = do
+  gridBefore <- gets solutions
+  case unambiguous gridBefore of
+    Just _ -> pure scored
+    Nothing -> do
+      guess <- liftIO (prompt scored gridBefore)
+      case guess of
+        Nothing -> pure scored
+        Just submitted -> do
+          let entry = (submitted, match cfg submitted)
+          grid <- newRound entry
+          let snapshot = (entry, grid)
+          liftIO (report snapshot)
+          manualRounds cfg prompt report (snapshot : scored)
 
-readGuess :: MonadIO m => m Guess
-readGuess = do
-  l <- liftIO (putStr "guess> " >> hFlush stdout >> getLine)
-  case words l of
-    []    -> readGuess
-    (w:_) -> case toConfig' w of
-      Left err -> liftIO (printf "*** %s\n" err) >> readGuess
-      Right guess -> pure guess
+readLineGuess :: IO (Maybe Guess)
+readLineGuess = do
+  putStr "guess> " >> hFlush stdout
+  done <- isEOF
+  if done then pure Nothing else do
+    line <- getLine
+    case words line of
+      []    -> readLineGuess
+      (w:_) -> case toConfig' w of
+        Left err -> printf "*** %s\n" err >> readLineGuess
+        Right guess -> pure (Just guess)
+
+printRound :: ScoredRound -> IO ()
+printRound = putStrLn . formatRound
 
 printHistory :: MonadIO m => PegSet -> History -> m ()
-printHistory pegs hst = do
-  let maskWrongPegs peg = if peg `elem` pegs then peg else '_'
-  liftIO $
-    forM_ (reverse hst) $ \(guess, feedback) -> do
-      printf "%s    [%d/%d]\n" (map maskWrongPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)
-
-prettyGrid :: PositionGrid -> String
-prettyGrid = intercalate "  "
+printHistory pegs hst = liftIO $
+  forM_ (reverse hst) $ \(guess, feedback) ->
+    printf "%s    [%d/%d]\n" (maskWrongPegs pegs guess) (nPos feedback) (nPegs feedback)

@@ -2,7 +2,7 @@ module Mastermind.Inference where
 
 import Control.Monad.State.Strict
 import Data.List
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import Mastermind.Types
 
@@ -204,15 +204,25 @@ reduceClue grid = reduce
 -- whenever a deduction changes the grid. A newly fixed peg can cross out
 -- candidates in several earlier guesses and make their hit counts decisive.
 inferPositions :: PegSet -> History -> PositionGrid
-inferPositions pegs hst = refine (replicate arity pegs) (map guessClue hst)
+inferPositions pegs hst =
+  fromMaybe (replicate arity []) (refinePositions pegs hst (replicate arity pegs))
+
+-- Start from an existing grid to test tentative placements against the
+-- same clues. A tentative grid can contradict the feedback.
+refinePositions :: PegSet -> History -> PositionGrid -> Maybe PositionGrid
+refinePositions pegs hst initialGrid = refine initialGrid (map guessClue hst)
   where
     refine grid previousClues
-      | nextGrid == grid = grid
-      | otherwise        = refine nextGrid clues
+      | any null grid || any (`notElem` concat grid) pegs = Nothing
+      | any impossible reduced = Nothing
+      | nextGrid == grid       = Just grid
+      | otherwise              = refine nextGrid clues
       where
-        clues = expandClues (map (reduceClue grid) previousClues)
+        reduced = map (reduceClue grid) previousClues
+        clues = expandClues reduced
         deductions = collectDeductions pegs grid clues
         nextGrid = applyDeductions grid clues deductions
+    impossible (HitClue hits cells) = hits < 0 || hits > length cells
 
 collectDeductions :: PegSet -> PositionGrid -> [HitClue] -> ([Placement], [Placement])
 collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
