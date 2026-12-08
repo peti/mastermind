@@ -1,7 +1,8 @@
-module Mastermind.Terminal (ScoredRound, formatRound, formatHistoryRound, maskWrongPegs, withTerminal, readGuess) where
+module Mastermind.Terminal (Terminal, ScoredRound, formatRound, formatHistoryRound, maskWrongPegs, withTerminal, readGuess) where
 
 import Control.Exception (AsyncException(UserInterrupt), bracket, throwIO, try)
-import Data.List (elemIndex, intercalate, nub)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (elemIndex, intercalate, nub, sort)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
@@ -15,32 +16,44 @@ import Text.Printf (printf)
 
 type ScoredRound = (Round, PositionGrid)
 
+data GridView = Positions | Colors
+
+data Terminal = Terminal Vty.Vty (IORef GridView)
+
 formatRound :: ScoredRound -> String
-formatRound = formatRoundWith fromConfig
+formatRound = formatRoundWith Positions fromConfig
 
 formatHistoryRound :: PegSet -> ScoredRound -> String
-formatHistoryRound = formatRoundWith . maskWrongPegs
+formatHistoryRound = formatRoundWith Positions . maskWrongPegs
 
-formatRoundWith :: (Guess -> String) -> ScoredRound -> String
-formatRoundWith showGuess ((guess, score), grid) =
-  formatGridRow (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) grid
+formatRoundWith :: GridView -> (Guess -> String) -> ScoredRound -> String
+formatRoundWith view showGuess ((guess, score), grid) =
+  formatGridRow view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) grid
 
 maskWrongPegs :: PegSet -> Guess -> String
 maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then peg else '_') . fromConfig
 
-formatGridRow :: String -> PositionGrid -> String
-formatGridRow label grid = printf "%-18s%s" label (intercalate "  " grid)
+formatGridRow :: GridView -> String -> PositionGrid -> String
+formatGridRow view label grid = printf "%-18s%s" label shown
+  where
+    shown = case view of
+      Positions -> intercalate "  " (map showPegs grid)
+      Colors    -> showPegs (sort (nub (concat grid)))
+    showPegs [] = "-"
+    showPegs pegs = pegs
 
-withTerminal :: (Vty.Vty -> IO a) -> IO (Maybe a)
+withTerminal :: (Terminal -> IO a) -> IO (Maybe a)
 withTerminal action = do
   inputIsTerminal <- hIsTerminalDevice stdin
   outputIsTerminal <- hIsTerminalDevice stdout
   if inputIsTerminal && outputIsTerminal
     then do
       supported <- supportsVty
-      if supported then Just <$> bracket (mkVty terminalConfig) Vty.shutdown action
+      if supported then Just <$> bracket (mkVty terminalConfig) Vty.shutdown start
                    else pure Nothing
     else pure Nothing
+  where
+    start vty = newIORef Positions >>= action . Terminal vty
 
 -- Check the drawing capabilities before Vty switches the terminal to raw input.
 supportsVty :: IO Bool
@@ -64,8 +77,8 @@ terminalConfig = Vty.defaultConfig
   }
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Vty.Vty -> Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess terminal showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Terminal -> Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
+readGuess (Terminal terminal selectedView) showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
   where
     knownColors = nub (concat grid)
     rounds = map fst scored
@@ -75,6 +88,7 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
     initialDigit _     = '_'
 
     edit digits cursor message offset = do
+      view <- readIORef selectedView
       (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
       let assumed = assumePlacements digits grid
           inferred = refinePositions requiredColors rounds assumed
@@ -83,14 +97,14 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
-          historyRows = map (formatHistoryRound knownColors) visible
+          historyRows = map (formatRoundWith view (maskWrongPegs knownColors)) visible
                         ++ ["" | not (null visible)]
           status
             | not (null message) = message
             | showHints && isNothing inferred = "These tentative placements conflict with the scored history."
             | otherwise          = ""
           rows = historyRows ++
-                 [ formatGridRow ("guess> " ++ digits) (map showSlot preview)
+                 [ formatGridRow view ("guess> " ++ digits) preview
                  , status
                  ]
           moveCursor target = edit digits target "" page
@@ -107,6 +121,11 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
       event <- Vty.nextEvent terminal
       case event of
         EvKey KEsc [] -> pure Nothing
+        EvKey (KChar '\t') [] -> do
+          writeIORef selectedView $ case view of
+            Positions -> Colors
+            Colors    -> Positions
+          edit digits cursor message page
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
         EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page
         EvKey (KChar 'g') [MCtrl] -> edit (fromConfig suggestion) cursor "" page
@@ -133,8 +152,6 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
     next cursor = min lastSlot (cursor + 1)
     lastSlot = arity - 1
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits
-    showSlot [] = "-"
-    showSlot pegs = pegs
 
 -- Apply the entered placements to a fresh copy of the scored grid.
 -- A tentative peg occupies its slot and is unavailable in every other slot.
