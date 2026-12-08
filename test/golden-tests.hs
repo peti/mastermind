@@ -99,7 +99,7 @@ allCodes n pegs = [ peg : rest | peg <- pegs, rest <- allCodes (n - 1) (delete p
 playGame :: Rules -> [Peg] -> IO [String]
 playGame rules secretPegs = (("secret " ++ showPegs secretPegs) :) <$> go (1 :: Int) (initialKnowledge rules)
   where
-    secret = Config secretPegs
+    secret = either error id (toConfig' rules secretPegs)
     go n knowledge = case unambiguous rules (forEngine Human (solutions knowledge)) of
       Just solved
         | solved == secret -> pure ["  solved in " ++ show (n - 1) ++ " rounds"]

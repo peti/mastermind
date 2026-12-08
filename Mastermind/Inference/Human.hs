@@ -90,7 +90,7 @@ makeGuess = do
   pure $ case unambiguous rules (solutions knowledge) of
     Just config -> config
     Nothing -> case (phase knowledge, history knowledge) of
-      (DiscoverColors _, []) -> Config (take (arity rules) (alphabetPegs (alphabet rules)))
+      (DiscoverColors _, []) -> unsafeToConfig (take (arity rules) (alphabetPegs (alphabet rules)))
       (DiscoverColors colors, latest:earlier) -> colorGuess rules colors latest earlier
       (ResolvePositions _, rounds) -> positionGuess (solutionGrid knowledge) rounds
 
@@ -178,8 +178,8 @@ colorGuess rules colors latest earlier = case chooseSwap of
 -- more previously unseen peg-position pairs.
 arrangeGuess :: Guess -> [[Peg]] -> [Peg] -> Guess
 arrangeGuess previous tried pegs
-  | preferredRepeats == 0 || preferredRepeats <= repeats best = Config preferred
-  | otherwise = Config best
+  | preferredRepeats == 0 || preferredRepeats <= repeats best = unsafeToConfig preferred
+  | otherwise = unsafeToConfig best
   where
     rotated = drop 1 (fromConfig previous) ++ take 1 (fromConfig previous)
     replacements = zip (rotated \\ pegs) (pegs \\ rotated)
@@ -193,7 +193,7 @@ arrangeGuess previous tried pegs
 -- even when feedback leaves the grid unchanged.
 positionGuess :: Grid -> History -> Guess
 positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
-  Just pegs -> Config pegs
+  Just pegs -> unsafeToConfig pegs
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
@@ -201,7 +201,7 @@ positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
 completeGuess :: PositionGrid -> IO (Maybe Guess)
 completeGuess grid = do
   shuffled <- traverse shuffle (toGrid grid)
-  pure (Config <$> listToMaybe (arrangements shuffled))
+  pure (unsafeToConfig <$> listToMaybe (arrangements shuffled))
   where
     shuffle [] = pure []
     shuffle choices = do
