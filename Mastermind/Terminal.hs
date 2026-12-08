@@ -26,21 +26,28 @@ data ViewSettings = ViewSettings
 
 data Terminal = Terminal Vty.Vty (IORef ViewSettings)
 
-formatRound :: Engine -> ScoredRound -> String
-formatRound engine = formatRoundWith engine Positions fromConfig
+formatRound :: Rules -> Engine -> ScoredRound -> String
+formatRound rules engine = formatRoundWith (gridColumn rules) engine Positions fromConfig
 
-formatRoundWith :: Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
-formatRoundWith engine view showGuess ((guess, score), grids) =
-  formatGridRow view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
+formatRoundWith :: Int -> Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
+formatRoundWith column engine view showGuess ((guess, score), grids) =
+  formatGridRow column view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
 
 maskWrongPegs :: PegSet -> Guess -> String
 maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then peg else '_') . fromConfig
 
-gridColumn :: Int
-gridColumn = 18
+gridColumn :: Rules -> Int
+gridColumn rules = max 18 (guessWidth + scoreWidth + 2)
+  where
+    positions = arity rules
+    guessWidth = positions * maximum (1 : map (displayWidth . pure) (alphabet rules))
+    scoreWidth = displayWidth (printf "    %d / %d" positions positions)
 
-formatGridRow :: GridView -> String -> PositionGrid -> String
-formatGridRow view label grid = printf "%-*s%s" gridColumn label shown
+displayWidth :: String -> Int
+displayWidth = Vty.imageWidth . Vty.string Vty.defAttr
+
+formatGridRow :: Int -> GridView -> String -> PositionGrid -> String
+formatGridRow column view label grid = label ++ replicate (column - displayWidth label) ' ' ++ shown
   where
     shown = case view of
       Positions -> intercalate "  " (map showPegs grid)
@@ -83,9 +90,10 @@ terminalConfig = Vty.defaultConfig
   }
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Terminal -> Bool -> [ScoredRound] -> Knowledge -> IO (Maybe Guess)
-readGuess (Terminal terminal selectedView) showHints scored knowledge = edit initialDigits initialCursor "" 0
+readGuess :: Rules -> Terminal -> Bool -> [ScoredRound] -> Knowledge -> IO (Maybe Guess)
+readGuess rules (Terminal terminal selectedView) showHints scored knowledge = edit initialDigits initialCursor "" 0
   where
+    column = gridColumn rules
     grids = solutions knowledge
     exactCount = candidateCount knowledge
     initialDigits = map (fillDigit '_') (forEngine Human grids)
@@ -108,7 +116,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
           margin = 1
           title = "Mastermind"
           titleIndent = max 0 ((width - length title) `div` 2 - margin)
-          engineLabel = replicate gridColumn ' ' ++ case engine of
+          engineLabel = replicate column ' ' ++ case engine of
             Human      -> "Human Inference"
             Exhaustive -> printf "Exhaustive Search (%d remaining)" exactCount
           titleRows
@@ -119,7 +127,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
           showGuess = if hideWrongPegs settings then maskWrongPegs knownColors else fromConfig
-          historyRows = map (formatRoundWith engine view showGuess) visible
+          historyRows = map (formatRoundWith column engine view showGuess) visible
                         ++ ["" | not (null visible)]
           status
             | not (null message) = message
@@ -127,7 +135,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
             | otherwise          = ""
           beforeDraft = titleRows ++ historyRows
           rows = beforeDraft ++
-                 [ formatGridRow view digits preview
+                 [ formatGridRow column view digits preview
                  , status
                  ]
           moveCursor target = edit digits target "" page
@@ -135,7 +143,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
             let target = if digits !! cursor == '_' then move cursor else cursor
             in edit (replace target '_' digits) target "" page
           cursorRow = margin + length beforeDraft
-          cursorColumn = margin + cursor
+          cursorColumn = margin + displayWidth (take cursor digits)
           picture = Vty.picForImage (Vty.translate margin margin (Vty.vertCat (map renderRow rows)))
           visibleCursor
             | cursorColumn < width && cursorRow < height = Vty.AbsoluteCursor cursorColumn cursorRow
@@ -144,19 +152,19 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
       event <- Vty.nextEvent terminal
       case event of
         EvKey KEsc [] -> pure Nothing
-        EvKey (KChar 'v') [] -> do
+        EvKey (KChar 'v') [MCtrl] -> do
           let nextView = case view of
                 Positions -> Colors
                 Colors    -> Positions
           writeIORef selectedView settings { gridView = nextView }
           edit digits cursor message page
-        EvKey (KChar 'm') [] -> do
+        EvKey (KChar 't') [MCtrl] -> do
           let nextEngine = case engine of
                 Human      -> Exhaustive
                 Exhaustive -> Human
           writeIORef selectedView settings { selectedEngine = nextEngine }
           edit digits cursor message page
-        EvKey (KChar 'h') [] -> do
+        EvKey (KChar 'o') [MCtrl] -> do
           writeIORef selectedView settings { hideWrongPegs = not (hideWrongPegs settings) }
           edit digits cursor message page
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
@@ -173,9 +181,9 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
                 edit (maybe digits fromConfig completion) cursor "" page
             | otherwise -> editDraft True (zipWith fillDigit digits inferredGrid) cursor "" page
           Nothing -> edit digits cursor message page
-        EvKey KEnter [] -> case toConfig' digits of
-          Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
-          Left _ -> edit digits cursor "Use each digit only once." page
+        EvKey KEnter [] -> case toConfig' rules digits of
+          Left _ | '_' `elem` digits -> edit digits cursor "Fill every slot before submitting." page
+          Left reason -> edit digits cursor reason page
           Right guess -> pure (Just guess)
         EvKey KLeft [] -> moveCursor (previous cursor)
         EvKey KRight [] -> moveCursor (next cursor)
@@ -185,7 +193,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
         EvKey KPageDown [] -> edit digits cursor message (max 0 (page - capacity))
         EvKey KBS [] -> clearToward previous
         EvKey key [] | key == KDel || key == KChar ' ' -> clearToward next
-        EvKey (KChar digit) [] | digit `elem` alphabet -> edit (replace cursor digit digits) (next cursor) "" page
+        EvKey (KChar digit) [] | digit `elem` alphabet rules -> edit (replace cursor digit digits) (next cursor) "" page
         EvResize _ _ -> editDraft afterTab digits cursor message page
         _ -> edit digits cursor message page
 
@@ -193,7 +201,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
     renderRow row = Vty.string Vty.defAttr row
     previous cursor = max 0 (cursor - 1)
     next cursor = min lastSlot (cursor + 1)
-    lastSlot = arity - 1
+    lastSlot = arity rules - 1
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits
 
 -- Apply the entered placements to a fresh copy of the scored grid.

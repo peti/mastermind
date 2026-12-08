@@ -1,43 +1,48 @@
 module Mastermind.Types where
 
-import Data.List (intersect, nub)
-import Data.String (IsString(..))
+import Data.Char (isAlphaNum)
+import Data.List (delete, intersect, nub)
 import System.Random (randomRIO)
 
 type Peg = Char
 type PegSet = [Peg]
 
-alphabet :: PegSet
-alphabet = "0123456789"
+data Rules = Rules
+  { alphabet :: PegSet
+  , arity :: Int
+  }
+  deriving (Show)
 
-arity :: Int
-arity = 5
+validateRules :: Rules -> Either String Rules
+validateRules rules
+  | null pegs = Left "The alphabet must contain at least one peg."
+  | not (all isAlphaNum pegs) = Left "The alphabet may contain only alphanumeric characters."
+  | nub pegs /= pegs = Left "The alphabet may not contain duplicate pegs."
+  | arity rules < 1 = Left "The number of positions must be positive."
+  | arity rules > length pegs = Left "The number of positions cannot exceed the number of pegs in the alphabet."
+  | otherwise = Right rules
+  where
+    pegs = alphabet rules
 
 newtype Config = Config { fromConfig :: [Peg] }
   deriving (Eq, Ord, Read, Show)
 
-toConfig :: [Peg] -> Config
-toConfig = either error id . toConfig'
+toConfig' :: Rules -> [Peg] -> Either String Config
+toConfig' rules pegs
+  | length pegs /= arity rules = Left ("Expected " ++ show (arity rules) ++ " pegs.")
+  | nub pegs /= pegs = Left "Use each peg only once."
+  | any (`notElem` alphabet rules) pegs = Left "Use only pegs from the configured alphabet."
+  | otherwise = Right (Config pegs)
 
-toConfig' :: [Peg] -> Either String Config
-toConfig' xs
-  | length xs /= arity             = Left "toConfig: incorrect number of digits"
-  | nub xs /= xs                   = Left "toConfig: duplicate digits"
-  | not (all (`elem` alphabet) xs) = Left "toConfig: invalid digits"
-  | otherwise                      = Right (Config xs)
+genConfig :: Rules -> IO Config
+genConfig rules = Config <$> genConfig' (arity rules) (alphabet rules)
 
-instance IsString Config where
-  fromString = toConfig
-
-genConfig :: IO Config
-genConfig = genConfig' arity []
-
-genConfig' :: Int -> [Int] -> IO Config
-genConfig' 0 is = return (toConfig (map (alphabet !!) (reverse is)))
-genConfig' n is = do i <- randomRIO (0, length alphabet - 1)
-                     if i `elem` is
-                       then genConfig' n is
-                       else genConfig' (n-1) (i:is)
+genConfig' :: Int -> PegSet -> IO PegSet
+genConfig' 0 _ = pure []
+genConfig' n pegs = do
+  index <- randomRIO (0, length pegs - 1)
+  let peg = pegs !! index
+  (peg :) <$> genConfig' (n - 1) (delete peg pegs)
 
 type Guess = Config
 
@@ -61,10 +66,10 @@ type Matcher = Guess -> Score
 type Placement = (Int, Peg)
 type PositionGrid = [PegSet]
 
-unambiguous :: PositionGrid -> Maybe Config
-unambiguous grid = do
+unambiguous :: Rules -> PositionGrid -> Maybe Config
+unambiguous rules grid = do
   pegs <- traverse onlyPeg grid
-  either (const Nothing) Just (toConfig' pegs)
+  either (const Nothing) Just (toConfig' rules pegs)
   where
     onlyPeg [peg] = Just peg
     onlyPeg _     = Nothing

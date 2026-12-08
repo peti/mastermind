@@ -12,12 +12,14 @@ import System.Environment (getArgs)
 import System.Exit (die)
 import System.IO
 import Text.Printf
+import Text.Read (readMaybe)
 
 data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
 data Options = Options
-  { autoMode :: AutoMode
+  { gameRules :: Rules
+  , autoMode :: AutoMode
   , inferenceView :: Engine
   , hideHistoryPegs :: Bool
   , showHints :: Bool
@@ -30,29 +32,38 @@ parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
       options <- foldl (flip ($)) defaults <$> sequence updates
-      secret <- parseSecret operands
-      pure options { secretCode = secret }
+      rules <- first (++ "\n") (validateRules (gameRules options))
+      secret <- parseSecret rules operands
+      pure options { gameRules = rules, secretCode = secret }
     (_, _, errors) -> Left (concat errors)
   where
     defaults = Options
-      { autoMode = AutoNone
+      { gameRules = defaultRules
+      , autoMode = AutoNone
       , inferenceView = Human
       , hideHistoryPegs = True
       , showHints = False
       , showHelp = False
       , secretCode = Nothing
       }
-    parseSecret [] = Right Nothing
-    parseSecret [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
-                                      (toConfig' code)
-    parseSecret _ = Left "Expected at most one secret code.\n"
+    parseSecret _ [] = Right Nothing
+    parseSecret rules [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
+                                      (toConfig' rules code)
+    parseSecret _ _ = Left "Expected at most one secret code.\n"
+
+defaultRules :: Rules
+defaultRules = Rules "0123456789" 5
 
 helpText :: String
 helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
 
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
-  [ Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
+  [ Option [] ["alphabet"] (ReqArg (Right . setAlphabet) "PEGS")
+      ("Choose distinct alphanumeric pegs (default: " ++ alphabet defaultRules ++ ")")
+  , Option [] ["positions"] (ReqArg parsePositions "N")
+      ("Set the number of slots (default: " ++ show (arity defaultRules) ++ ")")
+  , Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
   , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
   , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view and automatic solver (default: human)"
   , Option [] ["hide"] (ReqArg parseHide "yes|no") "Hide excluded pegs in terminal history (default: yes)"
@@ -60,6 +71,11 @@ optionDescriptors =
   , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
   ]
   where
+    setAlphabet pegs options = options { gameRules = (gameRules options) { alphabet = pegs } }
+    setPositions count options = options { gameRules = (gameRules options) { arity = count } }
+    parsePositions value = case readMaybe value of
+      Just n | n > 0 && n <= toInteger (maxBound :: Int) -> Right (setPositions (fromInteger n))
+      _ -> Left ("Invalid value for --positions (expected a positive integer): " ++ show value ++ "\n")
     setAuto mode options = options { autoMode = mode }
     setInference engine options = options { inferenceView = engine }
     setHide enabled options = options { hideHistoryPegs = enabled }
@@ -89,28 +105,29 @@ main = do
 
 runGame :: Options -> IO ()
 runGame options = do
-  cfg <- maybe genConfig pure (secretCode options)
+  let rules = gameRules options
+  cfg <- maybe (genConfig rules) pure (secretCode options)
   let mode = autoMode options
       engine = if mode == AutoNone then Human else inferenceView options
-      play prompt report = playRounds cfg engine mode prompt report [] initialKnowledge
+      play prompt report = playRounds rules cfg engine mode prompt report [] (initialKnowledge rules)
   terminalResult <- if mode == AutoAll
     then Just <$> play (\_ _ -> pure Nothing) (\_ _ -> pure ())
     else withTerminal (inferenceView options) (hideHistoryPegs options) $ \terminal ->
-      play (readGuess terminal (showHints options)) (\_ _ -> pure ())
+      play (readGuess rules terminal (showHints options)) (\_ _ -> pure ())
   case terminalResult of
-    Just scored -> forM_ (reverse scored) (putStrLn . formatRound engine)
+    Just scored -> forM_ (reverse scored) (putStrLn . formatRound rules engine)
     Nothing -> do
-      printf "I picked %d digits out of %s without repetition.\n" arity alphabet
-      void (play (\_ _ -> readLineGuess) (printRound engine))
+      printf "I picked %d pegs from %s without repetition.\n" (arity rules) (alphabet rules)
+      void (play (\_ _ -> readLineGuess rules) (printRound rules engine))
 
-playRounds :: Config -> Engine -> AutoMode
+playRounds :: Rules -> Config -> Engine -> AutoMode
            -> ([ScoredRound] -> Knowledge -> IO (Maybe Guess))
            -> (ScoredRound -> Maybe History -> IO ()) -> [ScoredRound]
            -> Knowledge -> IO [ScoredRound]
-playRounds cfg engine mode prompt report = go mode
+playRounds rules cfg engine mode prompt report = go mode
   where
     go currentMode scored knowledge =
-      case unambiguous (forEngine solvingEngine (solutions knowledge)) of
+      case unambiguous rules (forEngine solvingEngine (solutions knowledge)) of
         Just _ -> pure scored
         Nothing -> do
           guess <- if automated then Just <$> makeGuess engine knowledge
@@ -121,32 +138,32 @@ playRounds cfg engine mode prompt report = go mode
               let entry = (submitted, match cfg submitted)
                   (grids, updated) = runState (newRound entry) knowledge
                   snapshot = (entry, grids)
-                  discovered = if not colorsKnown && length (confirmedColors engine updated) == arity
+                  discovered = if not colorsKnown && length (confirmedColors engine updated) == arity rules
                                then Just (history updated)
                                else Nothing
               report snapshot discovered
               go nextMode (snapshot : scored) updated
       where
         solvingEngine = if currentMode == AutoNone then Human else engine
-        colorsKnown = length (confirmedColors engine knowledge) == arity
+        colorsKnown = length (confirmedColors engine knowledge) == arity rules
         automated = currentMode == AutoAll || (currentMode == AutoColors && not colorsKnown)
         nextMode = if automated then currentMode else AutoNone
 
-readLineGuess :: IO (Maybe Guess)
-readLineGuess = do
+readLineGuess :: Rules -> IO (Maybe Guess)
+readLineGuess rules = do
   putStr "guess> " >> hFlush stdout
   done <- isEOF
   if done then pure Nothing else do
     line <- getLine
     case words line of
-      []    -> readLineGuess
-      (w:_) -> case toConfig' w of
-        Left err -> printf "*** %s\n" err >> readLineGuess
+      []    -> readLineGuess rules
+      (w:_) -> case toConfig' rules w of
+        Left err -> printf "*** %s\n" err >> readLineGuess rules
         Right guess -> pure (Just guess)
 
-printRound :: Engine -> ScoredRound -> Maybe History -> IO ()
-printRound engine snapshot discovered = do
-  putStrLn (formatRound engine snapshot)
+printRound :: Rules -> Engine -> ScoredRound -> Maybe History -> IO ()
+printRound rules engine snapshot discovered = do
+  putStrLn (formatRound rules engine snapshot)
   forM_ discovered printHistory
 
 printHistory :: History -> IO ()

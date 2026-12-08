@@ -29,8 +29,8 @@ forEngine Exhaustive (EngineViews _ exact) = exact
 
 data Knowledge = Knowledge Human.Knowledge Computer.Knowledge
 
-initialKnowledge :: Knowledge
-initialKnowledge = Knowledge Human.initialKnowledge Computer.initialKnowledge
+initialKnowledge :: Rules -> Knowledge
+initialKnowledge rules = Knowledge (Human.initialKnowledge rules) (Computer.initialKnowledge rules)
 
 history :: Knowledge -> History
 history (Knowledge human _) = Human.history human

@@ -8,7 +8,8 @@ import Mastermind.Types
 import System.Random (randomRIO)
 
 data Knowledge = Knowledge
-  { history :: History
+  { gameRules :: Rules
+  , history :: History
   , solutions :: PositionGrid
   , phase :: Phase
   }
@@ -26,8 +27,13 @@ data ColorKnowledge = ColorKnowledge
 
 type InferenceEngine = State Knowledge
 
-initialKnowledge :: Knowledge
-initialKnowledge = Knowledge [] (replicate arity alphabet) (DiscoverColors (ColorKnowledge [] [] []))
+initialKnowledge :: Rules -> Knowledge
+initialKnowledge rules = Knowledge rules [] (replicate (arity rules) pegs) initialPhase
+  where
+    pegs = alphabet rules
+    initialPhase
+      | arity rules == length pegs = ResolvePositions (sort pegs)
+      | otherwise = DiscoverColors (ColorKnowledge [] [] [])
 
 confirmedColors :: Knowledge -> PegSet
 confirmedColors knowledge = case phase knowledge of
@@ -42,20 +48,21 @@ previewPositions knowledge = refinePositions (confirmedColors knowledge) (histor
 newRound :: Round -> InferenceEngine PositionGrid
 newRound entry = do
   knowledge <- get
-  let earlier = history knowledge
+  let rules = gameRules knowledge
+      earlier = history knowledge
       rounds = entry : earlier
       nextPhase = case phase knowledge of
         DiscoverColors colors ->
-          let learned = learnColors entry earlier colors
-          in if length (present learned) == arity
+          let learned = learnColors rules entry earlier colors
+          in if length (present learned) == arity rules
              then ResolvePositions (sort (present learned))
              else DiscoverColors learned
         resolved -> resolved
       grid = case nextPhase of
         DiscoverColors colors ->
-          inferPositionsWith (present colors) (alphabet \\ absent colors) rounds
-        ResolvePositions pegs -> inferPositions pegs rounds
-  put (Knowledge rounds grid nextPhase)
+          inferPositionsWith (arity rules) (present colors) (alphabet rules \\ absent colors) rounds
+        ResolvePositions pegs -> inferPositionsWith (arity rules) pegs pegs rounds
+  put (Knowledge rules rounds grid nextPhase)
   pure grid
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
@@ -63,11 +70,12 @@ newRound entry = do
 makeGuess :: InferenceEngine Guess
 makeGuess = do
   knowledge <- get
-  pure $ case unambiguous (solutions knowledge) of
+  let rules = gameRules knowledge
+  pure $ case unambiguous rules (solutions knowledge) of
     Just config -> config
     Nothing -> case (phase knowledge, history knowledge) of
-      (DiscoverColors _, []) -> toConfig (take arity alphabet)
-      (DiscoverColors colors, latest:earlier) -> colorGuess colors latest earlier
+      (DiscoverColors _, []) -> Config (take (arity rules) (alphabet rules))
+      (DiscoverColors colors, latest:earlier) -> colorGuess rules colors latest earlier
       (ResolvePositions _, rounds) -> positionGuess (solutions knowledge) rounds
 
 oldestRound :: Round -> History -> Round
@@ -75,8 +83,8 @@ oldestRound = foldl' (\_ roundEntry -> roundEntry)
 
 -- Compare each new round with all earlier rounds that changed just one
 -- color, regardless of how the pegs were arranged.
-learnColors :: Round -> History -> ColorKnowledge -> ColorKnowledge
-learnColors (guess, score) earlier initial = refine (foldl' observeSwap initial earlier)
+learnColors :: Rules -> Round -> History -> ColorKnowledge -> ColorKnowledge
+learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap initial earlier)
   where
     current = fromConfig guess
     observeSwap colors (previousGuess, previousScore) =
@@ -89,7 +97,7 @@ learnColors (guess, score) earlier initial = refine (foldl' observeSwap initial 
           _  -> colors
         _ -> colors
 
-    counts = (alphabet, arity) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
+    counts = (alphabet rules, arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
     refine colors
       | updated == colors = colors
       | otherwise         = refine updated
@@ -129,18 +137,18 @@ propagateTie colors (removed, inserted)
   | otherwise                        = colors
   where pegs = [removed, inserted]
 
-colorGuess :: ColorKnowledge -> Round -> History -> Guess
-colorGuess colors latest earlier = case chooseSwap of
+colorGuess :: Rules -> ColorKnowledge -> Round -> History -> Guess
+colorGuess rules colors latest earlier = case chooseSwap of
   Just (removed, inserted) ->
     let pegs = [ if peg == removed then inserted else peg | peg <- inside ]
     in arrangeGuess (fst latest) tried pegs
   Nothing -> error "makeGuess: inconsistent color clues"
   where
     inside = fromConfig (fst (oldestRound latest earlier))
-    outside = alphabet \\ inside
-    unknown = alphabet \\ (present colors ++ absent colors)
+    outside = alphabet rules \\ inside
+    unknown = alphabet rules \\ (present colors ++ absent colors)
     tried = foldl' (\slots (guess, _) -> zipWith union slots (map pure (fromConfig guess)))
-                   (replicate arity []) (latest : earlier)
+                   (replicate (arity rules) []) (latest : earlier)
     -- Keep testing the same replacement after a tie, using a fresh peg
     -- from the opening each time. Once one side is known, use it as a reference.
     chooseSwap = case (inside `intersect` unknown, outside `intersect` unknown) of
@@ -154,8 +162,8 @@ colorGuess colors latest earlier = case chooseSwap of
 -- more previously unseen peg-position pairs.
 arrangeGuess :: Guess -> [PegSet] -> PegSet -> Guess
 arrangeGuess previous tried pegs
-  | preferredRepeats == 0 || preferredRepeats <= repeats best = toConfig preferred
-  | otherwise = toConfig best
+  | preferredRepeats == 0 || preferredRepeats <= repeats best = Config preferred
+  | otherwise = Config best
   where
     rotated = drop 1 (fromConfig previous) ++ take 1 (fromConfig previous)
     replacements = zip (rotated \\ pegs) (pegs \\ rotated)
@@ -169,7 +177,7 @@ arrangeGuess previous tried pegs
 -- even when feedback leaves the grid unchanged.
 positionGuess :: PositionGrid -> History -> Guess
 positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
-  Just pegs -> toConfig pegs
+  Just pegs -> Config pegs
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
@@ -177,7 +185,7 @@ positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
 completeGuess :: PositionGrid -> IO (Maybe Guess)
 completeGuess grid = do
   shuffled <- traverse shuffle grid
-  pure (toConfig <$> listToMaybe (arrangements shuffled))
+  pure (Config <$> listToMaybe (arrangements shuffled))
   where
     shuffle [] = pure []
     shuffle choices = do
@@ -223,14 +231,11 @@ reduceClue grid = reduce
         possible = cells `intersect` available
         confirmed = possible `intersect` fixed
 
-inferPositions :: PegSet -> History -> PositionGrid
-inferPositions pegs = inferPositionsWith pegs pegs
-
 -- Before all colors are known, a slot may include optional colors. Only
 -- confirmed colors are required to appear somewhere in the grid.
-inferPositionsWith :: PegSet -> PegSet -> History -> PositionGrid
-inferPositionsWith required candidates hst =
-  fromMaybe (replicate arity []) (refinePositions required hst (replicate arity candidates))
+inferPositionsWith :: Int -> PegSet -> PegSet -> History -> PositionGrid
+inferPositionsWith positions required candidates hst =
+  fromMaybe (replicate positions []) (refinePositions required hst (replicate positions candidates))
 
 -- Start from an existing grid to test tentative placements against the
 -- same clues. A tentative grid can contradict the feedback.
