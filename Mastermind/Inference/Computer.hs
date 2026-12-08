@@ -10,13 +10,12 @@ module Mastermind.Inference.Computer
   , unambiguous
   , newRound
   , makeGuess
-  , randomGuess
   , configSpace
   , validConfigs
   ) where
 
 import Combinatorics (variate)
-import Control.Monad.State.Strict (State, get, gets, put)
+import Control.Monad.State.Strict (State, get, put)
 import Data.List (intersect, sort, union)
 import Mastermind.Types
 import System.Random (randomRIO)
@@ -76,14 +75,7 @@ newRound entry = do
 
 -- Each surviving guess is consistent with the entire history. In an unsolved
 -- game, scoring one either solves the game or rules out at least that guess.
-makeGuess :: InferenceEngine Guess
-makeGuess = do
-  remaining <- gets candidates
-  case remaining of
-    cfg:_ -> pure cfg
-    []    -> error "makeGuess: no configuration matches the scored history"
-
-randomGuess :: Knowledge -> IO Guess
-randomGuess knowledge = case candidateCount knowledge of
-  0 -> error "randomGuess: no configuration matches the scored history"
+makeGuess :: Knowledge -> IO Guess
+makeGuess knowledge = case candidateCount knowledge of
+  0 -> error "makeGuess: no configuration matches the scored history"
   n -> (candidates knowledge !!) <$> randomRIO (0, n - 1)

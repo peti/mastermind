@@ -1,7 +1,7 @@
 module Main ( main ) where
 
 import Control.Monad
-import Control.Monad.State.Strict (evalState, runState)
+import Control.Monad.State.Strict (runState)
 import Data.Bifunctor (first)
 import Data.Maybe (fromMaybe)
 import Mastermind.Inference
@@ -43,9 +43,9 @@ helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate
 
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
-  [ Option [] ["auto"] (OptArg parseAuto "none|colors|all") "Set automation (bare --auto means all)"
+  [ Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
   , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
-  , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view (default: human)"
+  , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view and automatic solver (default: human)"
   , Option [] ["hints"] (OptArg parseHints "yes|no") "Show advisory hints (default: no)"
   , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
   ]
@@ -57,7 +57,7 @@ optionDescriptors =
       "none"   -> Right (setAuto AutoNone)
       "colors" -> Right (setAuto AutoColors)
       "all"    -> Right (setAuto AutoAll)
-      invalid  -> Left ("Invalid value for --auto: " ++ show invalid ++ "\n")
+      invalid  -> Left ("Invalid value for --auto/--automatic: " ++ show invalid ++ "\n")
     parseInference value = case value of
       "human"    -> Right (setInference Human)
       "computer" -> Right (setInference Exhaustive)
@@ -75,42 +75,49 @@ main = do
 runGame :: Options -> IO ()
 runGame options = do
   cfg <- maybe genConfig pure (secretCode options)
-  let session prompt = playRounds cfg (autoMode options) prompt (\_ _ -> pure ()) [] initialKnowledge
-  terminalResult <- if autoMode options == AutoAll
-    then Just <$> session (\_ _ _ -> pure Nothing)
-    else withTerminal (inferenceView options) $ \terminal -> session (readGuess terminal (showHints options))
+  let mode = autoMode options
+      engine = if mode == AutoNone then Human else inferenceView options
+      play prompt report = playRounds cfg engine mode prompt report [] initialKnowledge
+  terminalResult <- if mode == AutoAll
+    then Just <$> play (\_ _ -> pure Nothing) (\_ _ -> pure ())
+    else withTerminal (inferenceView options) $ \terminal ->
+      play (readGuess terminal (showHints options)) (\_ _ -> pure ())
   case terminalResult of
     Just (scored, final) ->
-      forM_ (reverse scored) (putStrLn . formatHistoryRound (concat (forEngine Human (solutions final))))
+      forM_ (reverse scored) (putStrLn . formatHistoryRound engine (concat (forEngine engine (solutions final))))
     Nothing -> do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
-      void (playRounds cfg (autoMode options) (\_ _ _ -> readLineGuess) printRound [] initialKnowledge)
+      void (play (\_ _ -> readLineGuess) (printRound engine))
 
-playRounds :: Config -> AutoMode
-           -> (Guess -> [ScoredRound] -> Knowledge -> IO (Maybe Guess))
+playRounds :: Config -> Engine -> AutoMode
+           -> ([ScoredRound] -> Knowledge -> IO (Maybe Guess))
            -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
            -> Knowledge -> IO ([ScoredRound], Knowledge)
-playRounds cfg mode prompt report scored knowledge =
-  case unambiguous (forEngine Human (solutions knowledge)) of
-    Just _ -> pure (scored, knowledge)
-    Nothing -> do
-      let colorsKnown = length (confirmedColors knowledge) == arity
-          automated = mode == AutoAll || (mode == AutoColors && not colorsKnown)
-          suggestion = evalState makeGuess knowledge
-      guess <- if automated then pure (Just suggestion)
-                            else prompt suggestion scored knowledge
-      case guess of
-        Nothing -> pure (scored, knowledge)
-        Just submitted -> do
-          let entry = (submitted, match cfg submitted)
-              (grid, updated) = runState (newRound entry) knowledge
-              snapshot = (entry, grid)
-              found = confirmedColors updated
-              discovered = if not colorsKnown && length found == arity
-                           then Just (found, history updated)
-                           else Nothing
-          report snapshot discovered
-          playRounds cfg mode prompt report (snapshot : scored) updated
+playRounds cfg engine mode prompt report = go mode
+  where
+    go currentMode scored knowledge =
+      case unambiguous (forEngine solvingEngine (solutions knowledge)) of
+        Just _ -> pure (scored, knowledge)
+        Nothing -> do
+          guess <- if automated then Just <$> makeGuess engine knowledge
+                                else prompt scored knowledge
+          case guess of
+            Nothing -> pure (scored, knowledge)
+            Just submitted -> do
+              let entry = (submitted, match cfg submitted)
+                  (grids, updated) = runState (newRound entry) knowledge
+                  snapshot = (entry, grids)
+                  found = confirmedColors engine updated
+                  discovered = if not colorsKnown && length found == arity
+                               then Just (found, history updated)
+                               else Nothing
+              report snapshot discovered
+              go nextMode (snapshot : scored) updated
+      where
+        solvingEngine = if currentMode == AutoNone then Human else engine
+        colorsKnown = length (confirmedColors engine knowledge) == arity
+        automated = currentMode == AutoAll || (currentMode == AutoColors && not colorsKnown)
+        nextMode = if automated then currentMode else AutoNone
 
 readLineGuess :: IO (Maybe Guess)
 readLineGuess = do
@@ -124,9 +131,9 @@ readLineGuess = do
         Left err -> printf "*** %s\n" err >> readLineGuess
         Right guess -> pure (Just guess)
 
-printRound :: ScoredRound -> Maybe (PegSet, History) -> IO ()
-printRound snapshot discovered = do
-  putStrLn (formatRound snapshot)
+printRound :: Engine -> ScoredRound -> Maybe (PegSet, History) -> IO ()
+printRound engine snapshot discovered = do
+  putStrLn (formatRound engine snapshot)
   forM_ discovered (uncurry printHistory)
 
 printHistory :: PegSet -> History -> IO ()

@@ -7,7 +7,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
-import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, forEngine, previewPositions, randomGuess, solutions)
+import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, forEngine, makeGuess, previewPositions, solutions)
 import Mastermind.Types
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
@@ -20,11 +20,11 @@ data GridView = Positions | Colors
 
 data Terminal = Terminal Vty.Vty (IORef (Engine, GridView))
 
-formatRound :: ScoredRound -> String
-formatRound = formatRoundWith Human Positions fromConfig
+formatRound :: Engine -> ScoredRound -> String
+formatRound engine = formatRoundWith engine Positions fromConfig
 
-formatHistoryRound :: PegSet -> ScoredRound -> String
-formatHistoryRound = formatRoundWith Human Positions . maskWrongPegs
+formatHistoryRound :: Engine -> PegSet -> ScoredRound -> String
+formatHistoryRound engine = formatRoundWith engine Positions . maskWrongPegs
 
 formatRoundWith :: Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
 formatRoundWith engine view showGuess ((guess, score), grids) =
@@ -80,8 +80,8 @@ terminalConfig = Vty.defaultConfig
   }
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Terminal -> Bool -> Guess -> [ScoredRound] -> Knowledge -> IO (Maybe Guess)
-readGuess (Terminal terminal selectedView) showHints suggestion scored knowledge = edit initialDigits initialCursor "" 0
+readGuess :: Terminal -> Bool -> [ScoredRound] -> Knowledge -> IO (Maybe Guess)
+readGuess (Terminal terminal selectedView) showHints scored knowledge = edit initialDigits initialCursor "" 0
   where
     grids = solutions knowledge
     exactCount = candidateCount knowledge
@@ -151,9 +151,7 @@ readGuess (Terminal terminal selectedView) showHints suggestion scored knowledge
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
         EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page
         EvKey (KChar 'g') [MCtrl] -> do
-          guess <- case engine of
-            Human      -> pure suggestion
-            Exhaustive -> randomGuess knowledge
+          guess <- makeGuess engine knowledge
           edit (fromConfig guess) cursor "" page
         EvKey (KChar 'a') [MCtrl] -> moveCursor 0
         EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot

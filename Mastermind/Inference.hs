@@ -11,10 +11,9 @@ module Mastermind.Inference
   , previewPositions
   , newRound
   , makeGuess
-  , randomGuess
   ) where
 
-import Control.Monad.State.Strict (State, runState, state)
+import Control.Monad.State.Strict (State, evalState, runState, state)
 import qualified Mastermind.Inference.Computer as Computer
 import qualified Mastermind.Inference.Human as Human
 import Mastermind.Types
@@ -38,8 +37,9 @@ history (Knowledge human _) = Human.history human
 solutions :: Knowledge -> EngineViews PositionGrid
 solutions (Knowledge human exact) = EngineViews (Human.solutions human) (Computer.solutions exact)
 
-confirmedColors :: Knowledge -> PegSet
-confirmedColors (Knowledge human _) = Human.confirmedColors human
+confirmedColors :: Engine -> Knowledge -> PegSet
+confirmedColors Human      (Knowledge human _) = Human.confirmedColors human
+confirmedColors Exhaustive (Knowledge _ exact) = Computer.confirmedColors exact
 
 candidateCount :: Knowledge -> Int
 candidateCount (Knowledge _ exact) = Computer.candidateCount exact
@@ -48,17 +48,13 @@ previewPositions :: Engine -> Knowledge -> PositionGrid -> Maybe PositionGrid
 previewPositions Human      (Knowledge human _) = Human.previewPositions human
 previewPositions Exhaustive (Knowledge _ exact) = Computer.previewPositions exact
 
--- Both engines see every scored round. The human engine drives play.
+-- Both engines see every scored round.
 newRound :: Round -> State Knowledge (EngineViews PositionGrid)
 newRound entry = state $ \(Knowledge human exact) ->
   let (humanGrid, humanNext) = runState (Human.newRound entry) human
       (exactGrid, exactNext) = runState (Computer.newRound entry) exact
   in (EngineViews humanGrid exactGrid, Knowledge humanNext exactNext)
 
-makeGuess :: State Knowledge Guess
-makeGuess = state $ \(Knowledge human exact) ->
-  let (guess, updated) = runState Human.makeGuess human
-  in (guess, Knowledge updated exact)
-
-randomGuess :: Knowledge -> IO Guess
-randomGuess (Knowledge _ exact) = Computer.randomGuess exact
+makeGuess :: Engine -> Knowledge -> IO Guess
+makeGuess Human      (Knowledge human _) = pure (evalState Human.makeGuess human)
+makeGuess Exhaustive (Knowledge _ exact) = Computer.makeGuess exact
