@@ -7,3 +7,4 @@ package mastermind
   ghc-options:  -Wall -Wcompat -Wincomplete-uni-patterns
                 -Wincomplete-record-updates
                 -Wredundant-constraints -Wunused-packages
+                -fwrite-ide-info
