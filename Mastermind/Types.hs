@@ -1,6 +1,5 @@
 module Mastermind.Types where
 
-import Combinatorics
 import Data.List (intersect, nub)
 import Data.String (IsString(..))
 import System.Random (randomRIO)
@@ -39,15 +38,6 @@ genConfig' n is = do i <- randomRIO (0, length alphabet - 1)
                      if i `elem` is
                        then genConfig' n is
                        else genConfig' (n-1) (i:is)
-
-configSpace :: [Config]
-configSpace = toConfig <$> variate arity alphabet
-
-validConfigs :: History -> [Config]
-validConfigs hst = [ cfg | cfg <- configSpace, isValid cfg ]
-  where
-    isValid :: Config -> Bool
-    isValid cfg = and [ match cfg guess == m | (guess, m) <- hst ]
 
 type Guess = Config
 

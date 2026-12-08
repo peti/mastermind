@@ -21,6 +21,8 @@ executable mastermind
   main-is:          Main.hs
   other-modules:
     Mastermind.Inference
+    Mastermind.Inference.Computer
+    Mastermind.Inference.Human
     Mastermind.Terminal
     Mastermind.Types
 
