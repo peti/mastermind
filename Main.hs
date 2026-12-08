@@ -19,6 +19,7 @@ data AutoMode = AutoNone | AutoColors | AutoAll
 data Options = Options
   { autoMode :: AutoMode
   , inferenceView :: Engine
+  , hideHistoryPegs :: Bool
   , showHints :: Bool
   , showHelp :: Bool
   , secretCode :: Maybe Config
@@ -28,11 +29,19 @@ parseOptions :: [String] -> Either String Options
 parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
-      options <- foldl (flip ($)) (Options AutoNone Human False False Nothing) <$> sequence updates
+      options <- foldl (flip ($)) defaults <$> sequence updates
       secret <- parseSecret operands
       pure options { secretCode = secret }
     (_, _, errors) -> Left (concat errors)
   where
+    defaults = Options
+      { autoMode = AutoNone
+      , inferenceView = Human
+      , hideHistoryPegs = True
+      , showHints = False
+      , showHelp = False
+      , secretCode = Nothing
+      }
     parseSecret [] = Right Nothing
     parseSecret [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
                                       (toConfig' code)
@@ -46,12 +55,14 @@ optionDescriptors =
   [ Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
   , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
   , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view and automatic solver (default: human)"
+  , Option [] ["hide"] (ReqArg parseHide "yes|no") "Hide excluded pegs in terminal history (default: yes)"
   , Option [] ["hints"] (OptArg parseHints "yes|no") "Show advisory hints (default: no)"
   , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
   ]
   where
     setAuto mode options = options { autoMode = mode }
     setInference engine options = options { inferenceView = engine }
+    setHide enabled options = options { hideHistoryPegs = enabled }
     setHints enabled options = options { showHints = enabled }
     parseAuto value = case fromMaybe "all" value of
       "none"   -> Right (setAuto AutoNone)
@@ -62,6 +73,10 @@ optionDescriptors =
       "human"    -> Right (setInference Human)
       "computer" -> Right (setInference Exhaustive)
       invalid    -> Left ("Invalid value for --inference: " ++ show invalid ++ "\n")
+    parseHide value = case value of
+      "yes"   -> Right (setHide True)
+      "no"    -> Right (setHide False)
+      invalid -> Left ("Invalid value for --hide: " ++ show invalid ++ "\n")
     parseHints value = case fromMaybe "yes" value of
       "yes"   -> Right (setHints True)
       "no"    -> Right (setHints False)
@@ -80,36 +95,34 @@ runGame options = do
       play prompt report = playRounds cfg engine mode prompt report [] initialKnowledge
   terminalResult <- if mode == AutoAll
     then Just <$> play (\_ _ -> pure Nothing) (\_ _ -> pure ())
-    else withTerminal (inferenceView options) $ \terminal ->
+    else withTerminal (inferenceView options) (hideHistoryPegs options) $ \terminal ->
       play (readGuess terminal (showHints options)) (\_ _ -> pure ())
   case terminalResult of
-    Just (scored, final) ->
-      forM_ (reverse scored) (putStrLn . formatHistoryRound engine (concat (forEngine engine (solutions final))))
+    Just scored -> forM_ (reverse scored) (putStrLn . formatRound engine)
     Nothing -> do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
       void (play (\_ _ -> readLineGuess) (printRound engine))
 
 playRounds :: Config -> Engine -> AutoMode
            -> ([ScoredRound] -> Knowledge -> IO (Maybe Guess))
-           -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
-           -> Knowledge -> IO ([ScoredRound], Knowledge)
+           -> (ScoredRound -> Maybe History -> IO ()) -> [ScoredRound]
+           -> Knowledge -> IO [ScoredRound]
 playRounds cfg engine mode prompt report = go mode
   where
     go currentMode scored knowledge =
       case unambiguous (forEngine solvingEngine (solutions knowledge)) of
-        Just _ -> pure (scored, knowledge)
+        Just _ -> pure scored
         Nothing -> do
           guess <- if automated then Just <$> makeGuess engine knowledge
                                 else prompt scored knowledge
           case guess of
-            Nothing -> pure (scored, knowledge)
+            Nothing -> pure scored
             Just submitted -> do
               let entry = (submitted, match cfg submitted)
                   (grids, updated) = runState (newRound entry) knowledge
                   snapshot = (entry, grids)
-                  found = confirmedColors engine updated
-                  discovered = if not colorsKnown && length found == arity
-                               then Just (found, history updated)
+                  discovered = if not colorsKnown && length (confirmedColors engine updated) == arity
+                               then Just (history updated)
                                else Nothing
               report snapshot discovered
               go nextMode (snapshot : scored) updated
@@ -131,12 +144,12 @@ readLineGuess = do
         Left err -> printf "*** %s\n" err >> readLineGuess
         Right guess -> pure (Just guess)
 
-printRound :: Engine -> ScoredRound -> Maybe (PegSet, History) -> IO ()
+printRound :: Engine -> ScoredRound -> Maybe History -> IO ()
 printRound engine snapshot discovered = do
   putStrLn (formatRound engine snapshot)
-  forM_ discovered (uncurry printHistory)
+  forM_ discovered printHistory
 
-printHistory :: PegSet -> History -> IO ()
-printHistory pegs hst =
+printHistory :: History -> IO ()
+printHistory hst =
   forM_ (reverse hst) $ \(guess, feedback) ->
-    printf "%s    [%d/%d]\n" (maskWrongPegs pegs guess) (nPos feedback) (nPegs feedback)
+    printf "%s    [%d/%d]\n" (fromConfig guess) (nPos feedback) (nPegs feedback)

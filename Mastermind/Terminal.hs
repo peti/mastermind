@@ -1,4 +1,4 @@
-module Mastermind.Terminal (Terminal, ScoredRound, formatRound, formatHistoryRound, maskWrongPegs, withTerminal, readGuess) where
+module Mastermind.Terminal (Terminal, ScoredRound, formatRound, withTerminal, readGuess) where
 
 import Control.Exception (AsyncException(UserInterrupt), bracket, throwIO, try)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -18,13 +18,16 @@ type ScoredRound = (Round, EngineViews PositionGrid)
 
 data GridView = Positions | Colors
 
-data Terminal = Terminal Vty.Vty (IORef (Engine, GridView))
+data ViewSettings = ViewSettings
+  { selectedEngine :: Engine
+  , gridView :: GridView
+  , hideWrongPegs :: Bool
+  }
+
+data Terminal = Terminal Vty.Vty (IORef ViewSettings)
 
 formatRound :: Engine -> ScoredRound -> String
 formatRound engine = formatRoundWith engine Positions fromConfig
-
-formatHistoryRound :: Engine -> PegSet -> ScoredRound -> String
-formatHistoryRound engine = formatRoundWith engine Positions . maskWrongPegs
 
 formatRoundWith :: Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
 formatRoundWith engine view showGuess ((guess, score), grids) =
@@ -45,8 +48,8 @@ formatGridRow view label grid = printf "%-*s%s" gridColumn label shown
     showPegs [] = "-"
     showPegs pegs = pegs
 
-withTerminal :: Engine -> (Terminal -> IO a) -> IO (Maybe a)
-withTerminal initialEngine action = do
+withTerminal :: Engine -> Bool -> (Terminal -> IO a) -> IO (Maybe a)
+withTerminal initialEngine initiallyHide action = do
   inputIsTerminal <- hIsTerminalDevice stdin
   outputIsTerminal <- hIsTerminalDevice stdout
   if inputIsTerminal && outputIsTerminal
@@ -56,7 +59,7 @@ withTerminal initialEngine action = do
                    else pure Nothing
     else pure Nothing
   where
-    start vty = newIORef (initialEngine, Positions) >>= action . Terminal vty
+    start vty = newIORef (ViewSettings initialEngine Positions initiallyHide) >>= action . Terminal vty
 
 -- Check the drawing capabilities before Vty switches the terminal to raw input.
 supportsVty :: IO Bool
@@ -91,9 +94,11 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
     initialDigit _     = '_'
 
     edit digits cursor message offset = do
-      (engine, view) <- readIORef selectedView
+      settings <- readIORef selectedView
       (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
-      let grid = forEngine engine grids
+      let engine = selectedEngine settings
+          view = gridView settings
+          grid = forEngine engine grids
           knownColors = nub (concat grid)
           assumed = assumePlacements digits grid
           inferred = previewPositions engine knowledge assumed
@@ -111,7 +116,8 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
-          historyRows = map (formatRoundWith engine view (maskWrongPegs knownColors)) visible
+          showGuess = if hideWrongPegs settings then maskWrongPegs knownColors else fromConfig
+          historyRows = map (formatRoundWith engine view showGuess) visible
                         ++ ["" | not (null visible)]
           status
             | not (null message) = message
@@ -140,13 +146,16 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
           let nextView = case view of
                 Positions -> Colors
                 Colors    -> Positions
-          writeIORef selectedView (engine, nextView)
+          writeIORef selectedView settings { gridView = nextView }
           edit digits cursor message page
         EvKey (KChar 'm') [] -> do
           let nextEngine = case engine of
                 Human      -> Exhaustive
                 Exhaustive -> Human
-          writeIORef selectedView (nextEngine, view)
+          writeIORef selectedView settings { selectedEngine = nextEngine }
+          edit digits cursor message page
+        EvKey (KChar 'h') [] -> do
+          writeIORef selectedView settings { hideWrongPegs = not (hideWrongPegs settings) }
           edit digits cursor message page
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
         EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page

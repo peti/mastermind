@@ -15,6 +15,10 @@ digits by position and the union of possible colors.
 **Ctrl-G** fills in a guess from the active view. In Exhaustive Search, it picks
 a random code that matches all scored guesses.
 
+Press **h** to show or hide excluded pegs in the terminal history. Hiding is
+enabled by default (`--hide=yes`). Use `--hide=no` to start with full guesses.
+The printed history always shows full guesses.
+
 Use `--automatic=colors` to let the selected inference engine guess until it
 knows all five colors, or `--automatic=all` to let it solve the whole code.
 `--auto` is a synonym for `--automatic`.
