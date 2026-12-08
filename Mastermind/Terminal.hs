@@ -121,7 +121,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           titleIndent = max 0 ((width - length title) `div` 2 - margin)
           engineLabel = replicate column ' ' ++ case engine of
             Human      -> "Human Inference"
-            Exhaustive -> printf "Exhaustive Search (%d remaining)" exactCount
+            Exhaustive -> printf "Exhaustive Search (%s remaining)" (groupDigits exactCount)
           titleRows
             | height >= margin + 5 = [replicate titleIndent ' ' ++ title, engineLabel, ""]
             | otherwise            = [engineLabel | height >= margin + 3]
@@ -209,6 +209,14 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
 
 -- Apply the entered placements to a fresh copy of the scored grid.
 -- A tentative peg occupies its slot and is unavailable in every other slot.
+-- Separate the digits of a non-negative count into groups of three, as in
+-- 17,297,280.
+groupDigits :: Int -> String
+groupDigits n = reverse (intercalate "," (chunks (reverse (show n))))
+  where
+    chunks [] = []
+    chunks digits = take 3 digits : chunks (drop 3 digits)
+
 assumePlacements :: Alphabet -> String -> PositionGrid -> PositionGrid
 assumePlacements pegs digits grid =
   [ PegSet.fromList [ peg | peg <- PegSet.toList choices, all (compatible (pos, peg)) assumptions ]
