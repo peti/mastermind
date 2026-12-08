@@ -1,16 +1,15 @@
-{-# LANGUAGE ForeignFunctionInterface #-}
+module Mastermind.Terminal (ScoredRound, formatRound, formatHistoryRound, maskWrongPegs, withTerminal, readGuess) where
 
-module Mastermind.Terminal (ScoredRound, formatRound, formatHistoryRound, maskWrongPegs, withCurses, readGuess) where
-
-import Control.Exception (bracket)
-import Data.Char (chr)
+import Control.Exception (AsyncException(UserInterrupt), bracket, throwIO, try)
 import Data.List (elemIndex, intercalate, nub)
-import Data.Maybe (fromMaybe, isNothing)
-import Foreign.C.String (CString, withCString)
-import Foreign.C.Types (CInt(..))
-import Foreign.Ptr (Ptr, nullPtr)
+import Data.Maybe (fromMaybe, isJust, isNothing)
+import qualified Graphics.Vty as Vty
+import Graphics.Vty (Event(..), Key(..), Modifier(..))
+import Graphics.Vty.Platform.Unix (mkVty)
 import Mastermind.Inference (compatible, refinePositions)
 import Mastermind.Types
+import qualified System.Console.Terminfo as Terminfo
+import System.Environment (lookupEnv)
 import System.IO (hIsTerminalDevice, stdin, stdout)
 import Text.Printf (printf)
 
@@ -32,24 +31,39 @@ maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then peg else '_') . fromCo
 formatGridRow :: String -> PositionGrid -> String
 formatGridRow label grid = printf "%-18s%s" label (intercalate "  " grid)
 
-foreign import ccall unsafe "mastermind_start" start :: IO (Ptr ())
-foreign import ccall unsafe "mastermind_stop" stop :: Ptr () -> IO ()
-foreign import ccall unsafe "mastermind_draw" draw :: CString -> CInt -> CInt -> IO ()
-foreign import ccall unsafe "mastermind_height" screenHeight :: IO CInt
-foreign import ccall safe "mastermind_key" readKey :: IO CInt
-
-withCurses :: IO a -> IO (Maybe a)
-withCurses action = do
+withTerminal :: (Vty.Vty -> IO a) -> IO (Maybe a)
+withTerminal action = do
   inputIsTerminal <- hIsTerminalDevice stdin
   outputIsTerminal <- hIsTerminalDevice stdout
   if inputIsTerminal && outputIsTerminal
-    then bracket start stop $ \screen ->
-      if screen == nullPtr then pure Nothing else Just <$> action
+    then do
+      supported <- supportsVty
+      if supported then Just <$> bracket (mkVty terminalConfig) Vty.shutdown action
+                   else pure Nothing
     else pure Nothing
 
+-- Check the drawing capabilities before Vty switches the terminal to raw input.
+supportsVty :: IO Bool
+supportsVty = do
+  name <- lookupEnv "TERM"
+  case name of
+    Nothing -> pure False
+    Just term -> do
+      result <- try (Terminfo.setupTerm term) :: IO (Either Terminfo.SetupTermError Terminfo.Terminal)
+      pure $ case result of
+        Left _ -> False
+        Right caps -> all (isJust . Terminfo.getCapability caps . Terminfo.tiGetOutput) ["cup", "sgr0", "clear", "el"]
+
+terminalConfig :: Vty.VtyUserConfig
+terminalConfig = Vty.defaultConfig
+  { Vty.configInputMap =
+      [ (Nothing, bytes, EvKey KBS [MShift])
+      | bytes <- ["\ESC[8;2u", "\ESC[127;2u", "\ESC[27;2;8~", "\ESC[27;2;127~"] ]
+  }
+
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Vty.Vty -> Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
+readGuess terminal showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
   where
     knownColors = nub (concat grid)
     rounds = map fst scored
@@ -59,7 +73,7 @@ readGuess showHints suggestion requiredColors scored grid = edit initialDigits i
     initialDigit _     = '_'
 
     edit digits cursor message offset = do
-      height <- fromIntegral <$> screenHeight
+      (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
       let assumed = assumePlacements digits grid
           inferred = refinePositions requiredColors rounds assumed
           preview = fromMaybe assumed inferred
@@ -80,27 +94,34 @@ readGuess showHints suggestion requiredColors scored grid = edit initialDigits i
           clearToward move =
             let target = if digits !! cursor == '_' then move cursor else cursor
             in edit (replace target '_' digits) target "" page
-      withCString (unlines rows) $ \frame ->
-        draw frame (fromIntegral (length historyRows)) (fromIntegral (7 + cursor))
-      key <- readKey
-      case key of
-        -2 -> edit initialDigits initialCursor "" page  -- Shift-Delete
-        -1 -> pure Nothing
-        27 -> pure Nothing
-        9  -> edit (fromConfig suggestion) cursor "" page
-        10 -> case toConfig' digits of
+          cursorRow = length historyRows
+          cursorColumn = length "guess> " + cursor
+          picture = Vty.picForImage (Vty.vertCat (map renderRow rows))
+          visibleCursor
+            | cursorColumn < width && cursorRow < height = Vty.AbsoluteCursor cursorColumn cursorRow
+            | otherwise = Vty.NoCursor
+      Vty.update terminal (picture { Vty.picCursor = visibleCursor })
+      event <- Vty.nextEvent terminal
+      case event of
+        EvKey key [MShift] | key == KBS || key == KDel -> edit initialDigits initialCursor "" page
+        EvKey KEsc [] -> pure Nothing
+        EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
+        EvKey (KChar '\t') [] -> edit (fromConfig suggestion) cursor "" page
+        EvKey KEnter [] -> case toConfig' digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
           Left _ -> edit digits cursor "Use each digit only once." page
           Right guess -> pure (Just guess)
-        2 -> edit digits (previous cursor) "" page
-        6 -> edit digits (next cursor) "" page
-        16 -> edit digits cursor message (min maxOffset (page + capacity))
-        14 -> edit digits cursor message (max 0 (page - capacity))
-        8  -> clearToward previous
-        32 -> clearToward next
-        _ | key >= 48 && key <= 57 -> edit (replace cursor (chr (fromIntegral key)) digits) (next cursor) "" page
-          | otherwise -> edit digits cursor message page
+        EvKey KLeft [] -> edit digits (previous cursor) "" page
+        EvKey KRight [] -> edit digits (next cursor) "" page
+        EvKey KPageUp [] -> edit digits cursor message (min maxOffset (page + capacity))
+        EvKey KPageDown [] -> edit digits cursor message (max 0 (page - capacity))
+        EvKey key [] | key == KBS || key == KDel -> clearToward previous
+        EvKey (KChar ' ') [] -> clearToward next
+        EvKey (KChar digit) [] | digit `elem` alphabet -> edit (replace cursor digit digits) (next cursor) "" page
+        _ -> edit digits cursor message page
 
+    renderRow "" = Vty.char Vty.defAttr ' '
+    renderRow row = Vty.string Vty.defAttr row
     previous cursor = max 0 (cursor - 1)
     next cursor = min (arity - 1) (cursor + 1)
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits

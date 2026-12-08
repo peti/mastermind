@@ -34,9 +34,10 @@ main :: IO ()
 main = do
   options <- getArgs >>= either die pure . parseOptions
   cfg <- genConfig
-  let session = playRounds cfg (autoMode options) (readGuess (showHints options))
-                           (\_ _ -> pure ()) [] initialKnowledge
-  terminalResult <- if autoMode options == AutoAll then Just <$> session else withCurses session
+  let session prompt = playRounds cfg (autoMode options) prompt (\_ _ -> pure ()) [] initialKnowledge
+  terminalResult <- if autoMode options == AutoAll
+    then Just <$> session (\_ _ _ _ -> pure Nothing)
+    else withTerminal $ \terminal -> session (readGuess terminal (showHints options))
   case terminalResult of
     Just (scored, final) ->
       forM_ (reverse scored) (putStrLn . formatHistoryRound (concat (solutions final)))
