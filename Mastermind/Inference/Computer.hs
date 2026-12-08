@@ -15,15 +15,11 @@ module Mastermind.Inference.Computer
   , validConfigs
   ) where
 
-import Combinatorics (variate)
 import Control.Monad.State.Strict (State, get, put)
 import Data.List (intersect, sort, union)
 import Data.Maybe (fromMaybe)
 import Mastermind.Types
 import System.Random (randomRIO)
-
-configSpace :: Rules -> [Config]
-configSpace rules = Config <$> variate (arity rules) (alphabet rules)
 
 validConfigs :: Rules -> History -> [Config]
 validConfigs rules hst = filter (\cfg -> all (matchesRound cfg) hst) (configSpace rules)

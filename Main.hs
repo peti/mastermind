@@ -18,7 +18,8 @@ data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
 data Options = Options
-  { gameRules :: Rules
+  { alphabetOption :: Alphabet
+  , arityOption :: Arity
   , autoMode :: AutoMode
   , inferenceView :: Engine
   , hideHistoryPegs :: Bool
@@ -27,18 +28,19 @@ data Options = Options
   , secretCode :: Maybe Config
   }
 
-parseOptions :: [String] -> Either String Options
+parseOptions :: [String] -> Either String (Rules, Options)
 parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
       options <- foldl (flip ($)) defaults <$> sequence updates
-      rules <- first (++ "\n") (validateRules (gameRules options))
+      rules <- first (++ "\n") (makeRules (arityOption options) (alphabetOption options))
       secret <- parseSecret rules operands
-      pure options { gameRules = rules, secretCode = secret }
+      pure (rules, options { secretCode = secret })
     (_, _, errors) -> Left (concat errors)
   where
     defaults = Options
-      { gameRules = defaultRules
+      { alphabetOption = defaultAlphabet
+      , arityOption = defaultArity
       , autoMode = AutoNone
       , inferenceView = Human
       , hideHistoryPegs = True
@@ -51,8 +53,11 @@ parseOptions args = first (++ helpText) $
                                       (toConfig' rules code)
     parseSecret _ _ = Left "Expected at most one secret code.\n"
 
-defaultRules :: Rules
-defaultRules = Rules "0123456789" 5
+defaultAlphabet :: Alphabet
+defaultAlphabet = "0123456789"
+
+defaultArity :: Arity
+defaultArity = 5
 
 helpText :: String
 helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
@@ -60,9 +65,9 @@ helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
   [ Option [] ["alphabet"] (ReqArg (Right . setAlphabet) "PEGS")
-      ("Choose distinct alphanumeric pegs (default: " ++ alphabet defaultRules ++ ")")
+      ("Choose distinct alphanumeric pegs (default: " ++ defaultAlphabet ++ ")")
   , Option [] ["positions"] (ReqArg parsePositions "N")
-      ("Set the number of slots (default: " ++ show (arity defaultRules) ++ ")")
+      ("Set the number of slots (default: " ++ show defaultArity ++ ")")
   , Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
   , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
   , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view and automatic solver (default: human)"
@@ -71,8 +76,8 @@ optionDescriptors =
   , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
   ]
   where
-    setAlphabet pegs options = options { gameRules = (gameRules options) { alphabet = pegs } }
-    setPositions count options = options { gameRules = (gameRules options) { arity = count } }
+    setAlphabet pegs options = options { alphabetOption = pegs }
+    setPositions count options = options { arityOption = count }
     parsePositions value = case readMaybe value of
       Just n | n > 0 && n <= toInteger (maxBound :: Int) -> Right (setPositions (fromInteger n))
       _ -> Left ("Invalid value for --positions (expected a positive integer): " ++ show value ++ "\n")
@@ -100,12 +105,11 @@ optionDescriptors =
 
 main :: IO ()
 main = do
-  options <- getArgs >>= either die pure . parseOptions
-  if showHelp options then putStr helpText else runGame options
+  (rules, options) <- getArgs >>= either die pure . parseOptions
+  if showHelp options then putStr helpText else runGame rules options
 
-runGame :: Options -> IO ()
-runGame options = do
-  let rules = gameRules options
+runGame :: Rules -> Options -> IO ()
+runGame rules options = do
   cfg <- maybe (genConfig rules) pure (secretCode options)
   let mode = autoMode options
       engine = if mode == AutoNone then Human else inferenceView options

@@ -18,24 +18,25 @@ import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO.Error (catchIOError)
 
-data Suite = Suite
-  { suiteRules :: Rules
-  , stride :: Int   -- play every n-th code of the full code space
-  }
+-- Play every n-th code of the full code space under the given rules.
+data Suite = Suite Rules Int
 
 suites :: [Suite]
 suites =
-  [ Suite (Rules "0123" 1) 1
-  , Suite (Rules "0123" 2) 1
-  , Suite (Rules "0123" 3) 1
-  , Suite (Rules "0123" 4) 1
-  , Suite (Rules "01234" 5) 1
-  , Suite (Rules "012345" 3) 1
-  , Suite (Rules "012345" 4) 1
-  , Suite (Rules "ZYX12" 3) 1
-  , Suite (Rules "abcdefgh" 4) 1
-  , Suite (Rules "0123456789" 5) 31  -- 976 of 30240 codes
+  [ suite 1 "0123" 1
+  , suite 2 "0123" 1
+  , suite 3 "0123" 1
+  , suite 4 "0123" 1
+  , suite 5 "01234" 1
+  , suite 3 "012345" 1
+  , suite 4 "012345" 1
+  , suite 3 "ZYX12" 1
+  , suite 4 "abcdefgh" 1
+  , suite 5 "0123456789" 31  -- 976 of 30240 codes
   ]
+
+suite :: Arity -> Alphabet -> Int -> Suite
+suite n pegs = Suite (either error id (makeRules n pegs))
 
 -- Give up on games that run this long instead of looping forever.
 maxRounds :: Int
@@ -55,10 +56,9 @@ goldenFile :: Rules -> FilePath
 goldenFile rules = "test/golden/" ++ alphabet rules ++ "-" ++ show (arity rules) ++ ".txt"
 
 runSuite :: Bool -> Suite -> IO Bool
-runSuite accept suite = do
-  let rules = suiteRules suite
-      path = goldenFile rules
-      secrets = every (stride suite) (allCodes (arity rules) (alphabet rules))
+runSuite accept (Suite rules step) = do
+  let path = goldenFile rules
+      secrets = every step (allCodes (arity rules) (alphabet rules))
   actual <- unlines . concat <$> mapM (playGame rules) secrets
   if accept
     then writeFile path actual >> putStrLn ("wrote " ++ path) >> pure True
