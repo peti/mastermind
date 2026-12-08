@@ -57,6 +57,8 @@ supportsVty = do
 terminalConfig :: Vty.VtyUserConfig
 terminalConfig = Vty.defaultConfig
   { Vty.configInputMap =
+      -- Decode unsupported Shift-Backspace sequences as single events so
+      -- their digits don't end up in the draft.
       [ (Nothing, bytes, EvKey KBS [MShift])
       | bytes <- ["\ESC[8;2u", "\ESC[127;2u", "\ESC[27;2;8~", "\ESC[27;2;127~"] ]
   }
@@ -91,6 +93,7 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
                  [ formatGridRow ("guess> " ++ digits) (map showSlot preview)
                  , status
                  ]
+          moveCursor target = edit digits target "" page
           clearToward move =
             let target = if digits !! cursor == '_' then move cursor else cursor
             in edit (replace target '_' digits) target "" page
@@ -103,27 +106,32 @@ readGuess terminal showHints suggestion requiredColors scored grid = edit initia
       Vty.update terminal (picture { Vty.picCursor = visibleCursor })
       event <- Vty.nextEvent terminal
       case event of
-        EvKey key [MShift] | key == KBS || key == KDel -> edit initialDigits initialCursor "" page
         EvKey KEsc [] -> pure Nothing
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
-        EvKey (KChar '\t') [] -> edit (fromConfig suggestion) cursor "" page
+        EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page
+        EvKey (KChar 'g') [MCtrl] -> edit (fromConfig suggestion) cursor "" page
+        EvKey (KChar 'a') [MCtrl] -> moveCursor 0
+        EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot
         EvKey KEnter [] -> case toConfig' digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
           Left _ -> edit digits cursor "Use each digit only once." page
           Right guess -> pure (Just guess)
-        EvKey KLeft [] -> edit digits (previous cursor) "" page
-        EvKey KRight [] -> edit digits (next cursor) "" page
+        EvKey KLeft [] -> moveCursor (previous cursor)
+        EvKey KRight [] -> moveCursor (next cursor)
+        EvKey KHome [] -> moveCursor 0
+        EvKey KEnd [] -> moveCursor lastSlot
         EvKey KPageUp [] -> edit digits cursor message (min maxOffset (page + capacity))
         EvKey KPageDown [] -> edit digits cursor message (max 0 (page - capacity))
-        EvKey key [] | key == KBS || key == KDel -> clearToward previous
-        EvKey (KChar ' ') [] -> clearToward next
+        EvKey KBS [] -> clearToward previous
+        EvKey key [] | key == KDel || key == KChar ' ' -> clearToward next
         EvKey (KChar digit) [] | digit `elem` alphabet -> edit (replace cursor digit digits) (next cursor) "" page
         _ -> edit digits cursor message page
 
     renderRow "" = Vty.char Vty.defAttr ' '
     renderRow row = Vty.string Vty.defAttr row
     previous cursor = max 0 (cursor - 1)
-    next cursor = min (arity - 1) (cursor + 1)
+    next cursor = min lastSlot (cursor + 1)
+    lastSlot = arity - 1
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits
     showSlot [] = "-"
     showSlot pegs = pegs
