@@ -5,10 +5,12 @@ module Mastermind.Inference.Computer
   , history
   , solutions
   , confirmedColors
+  , candidateCount
   , previewPositions
   , unambiguous
   , newRound
   , makeGuess
+  , randomGuess
   , configSpace
   , validConfigs
   ) where
@@ -17,6 +19,7 @@ import Combinatorics (variate)
 import Control.Monad.State.Strict (State, get, gets, put)
 import Data.List (intersect, sort, union)
 import Mastermind.Types
+import System.Random (randomRIO)
 
 configSpace :: [Config]
 configSpace = toConfig <$> variate arity alphabet
@@ -45,6 +48,9 @@ candidateGrid :: [Config] -> PositionGrid
 candidateGrid = map sort . foldl' addCandidate (replicate arity [])
   where
     addCandidate grid cfg = zipWith union grid (map pure (fromConfig cfg))
+
+candidateCount :: Knowledge -> Int
+candidateCount = length . candidates
 
 confirmedColors :: Knowledge -> PegSet
 confirmedColors knowledge = case candidates knowledge of
@@ -76,3 +82,8 @@ makeGuess = do
   case remaining of
     cfg:_ -> pure cfg
     []    -> error "makeGuess: no configuration matches the scored history"
+
+randomGuess :: Knowledge -> IO Guess
+randomGuess knowledge = case candidateCount knowledge of
+  0 -> error "randomGuess: no configuration matches the scored history"
+  n -> (candidates knowledge !!) <$> randomRIO (0, n - 1)

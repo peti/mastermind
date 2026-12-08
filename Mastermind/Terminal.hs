@@ -7,33 +7,37 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
+import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, forEngine, previewPositions, randomGuess, solutions)
 import Mastermind.Types
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
 import System.IO (hIsTerminalDevice, stdin, stdout)
 import Text.Printf (printf)
 
-type ScoredRound = (Round, PositionGrid)
+type ScoredRound = (Round, EngineViews PositionGrid)
 
 data GridView = Positions | Colors
 
-data Terminal = Terminal Vty.Vty (IORef GridView)
+data Terminal = Terminal Vty.Vty (IORef (Engine, GridView))
 
 formatRound :: ScoredRound -> String
-formatRound = formatRoundWith Positions fromConfig
+formatRound = formatRoundWith Human Positions fromConfig
 
 formatHistoryRound :: PegSet -> ScoredRound -> String
-formatHistoryRound = formatRoundWith Positions . maskWrongPegs
+formatHistoryRound = formatRoundWith Human Positions . maskWrongPegs
 
-formatRoundWith :: GridView -> (Guess -> String) -> ScoredRound -> String
-formatRoundWith view showGuess ((guess, score), grid) =
-  formatGridRow view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) grid
+formatRoundWith :: Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
+formatRoundWith engine view showGuess ((guess, score), grids) =
+  formatGridRow view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
 
 maskWrongPegs :: PegSet -> Guess -> String
 maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then peg else '_') . fromConfig
 
+gridColumn :: Int
+gridColumn = 18
+
 formatGridRow :: GridView -> String -> PositionGrid -> String
-formatGridRow view label grid = printf "%-18s%s" label shown
+formatGridRow view label grid = printf "%-*s%s" gridColumn label shown
   where
     shown = case view of
       Positions -> intercalate "  " (map showPegs grid)
@@ -41,8 +45,8 @@ formatGridRow view label grid = printf "%-18s%s" label shown
     showPegs [] = "-"
     showPegs pegs = pegs
 
-withTerminal :: (Terminal -> IO a) -> IO (Maybe a)
-withTerminal action = do
+withTerminal :: Engine -> (Terminal -> IO a) -> IO (Maybe a)
+withTerminal initialEngine action = do
   inputIsTerminal <- hIsTerminalDevice stdin
   outputIsTerminal <- hIsTerminalDevice stdout
   if inputIsTerminal && outputIsTerminal
@@ -52,7 +56,7 @@ withTerminal action = do
                    else pure Nothing
     else pure Nothing
   where
-    start vty = newIORef Positions >>= action . Terminal vty
+    start vty = newIORef (initialEngine, Positions) >>= action . Terminal vty
 
 -- Check the drawing capabilities before Vty switches the terminal to raw input.
 supportsVty :: IO Bool
@@ -76,31 +80,38 @@ terminalConfig = Vty.defaultConfig
   }
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Terminal -> Bool -> Guess -> (PositionGrid -> Maybe PositionGrid)
-          -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess (Terminal terminal selectedView) showHints suggestion refine scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Terminal -> Bool -> Guess -> [ScoredRound] -> Knowledge -> IO (Maybe Guess)
+readGuess (Terminal terminal selectedView) showHints suggestion scored knowledge = edit initialDigits initialCursor "" 0
   where
-    knownColors = nub (concat grid)
-    initialDigits = map initialDigit grid
+    grids = solutions knowledge
+    exactCount = candidateCount knowledge
+    initialDigits = map initialDigit (forEngine Human grids)
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
     initialDigit [peg] = peg
     initialDigit _     = '_'
 
     edit digits cursor message offset = do
-      view <- readIORef selectedView
+      (engine, view) <- readIORef selectedView
       (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
-      let assumed = assumePlacements digits grid
-          inferred = refine assumed
+      let grid = forEngine engine grids
+          knownColors = nub (concat grid)
+          assumed = assumePlacements digits grid
+          inferred = previewPositions engine knowledge assumed
           preview = fromMaybe assumed inferred
           margin = 1
           title = "Mastermind"
           titleIndent = max 0 ((width - length title) `div` 2 - margin)
-          titleRows = if height >= margin + 3 then [replicate titleIndent ' ' ++ title, ""] else []
+          engineLabel = replicate gridColumn ' ' ++ case engine of
+            Human      -> "Human Inference"
+            Exhaustive -> printf "Exhaustive Search (%d remaining)" exactCount
+          titleRows
+            | height >= margin + 5 = [replicate titleIndent ' ' ++ title, engineLabel, ""]
+            | otherwise            = [engineLabel | height >= margin + 3]
           capacity = max 0 (height - margin - length titleRows - 3)
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
-          historyRows = map (formatRoundWith view (maskWrongPegs knownColors)) visible
+          historyRows = map (formatRoundWith engine view (maskWrongPegs knownColors)) visible
                         ++ ["" | not (null visible)]
           status
             | not (null message) = message
@@ -125,14 +136,25 @@ readGuess (Terminal terminal selectedView) showHints suggestion refine scored gr
       event <- Vty.nextEvent terminal
       case event of
         EvKey KEsc [] -> pure Nothing
-        EvKey (KChar '\t') [] -> do
-          writeIORef selectedView $ case view of
-            Positions -> Colors
-            Colors    -> Positions
+        EvKey (KChar 'v') [] -> do
+          let nextView = case view of
+                Positions -> Colors
+                Colors    -> Positions
+          writeIORef selectedView (engine, nextView)
+          edit digits cursor message page
+        EvKey (KChar 'm') [] -> do
+          let nextEngine = case engine of
+                Human      -> Exhaustive
+                Exhaustive -> Human
+          writeIORef selectedView (nextEngine, view)
           edit digits cursor message page
         EvKey (KChar 'c') [MCtrl] -> throwIO UserInterrupt
         EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page
-        EvKey (KChar 'g') [MCtrl] -> edit (fromConfig suggestion) cursor "" page
+        EvKey (KChar 'g') [MCtrl] -> do
+          guess <- case engine of
+            Human      -> pure suggestion
+            Exhaustive -> randomGuess knowledge
+          edit (fromConfig guess) cursor "" page
         EvKey (KChar 'a') [MCtrl] -> moveCursor 0
         EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot
         EvKey KEnter [] -> case toConfig' digits of

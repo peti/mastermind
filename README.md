@@ -6,3 +6,11 @@
 [![CI Status](https://github.com/peti/mastermind/actions/workflows/haskell-ci.yml/badge.svg)](https://github.com/peti/mastermind/actions/workflows/haskell-ci.yml)
 
 Execute `cabal run mastermind` to play this game.
+
+In the terminal, press **m** to switch between **Human Inference**
+and **Exhaustive Search**. Use `--inference=computer` to open Exhaustive Search
+by default for that game, or `--inference=human` to open Human Inference.
+Both views use the same scored guesses. Press **v** to switch between possible
+digits by position and the union of possible colors.
+**Ctrl-G** fills in a guess from the active view. In Exhaustive Search, it picks
+a random code that matches all scored guesses.
