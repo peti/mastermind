@@ -1,5 +1,3 @@
-{-# LANGUAGE FlexibleContexts #-}
-
 -- Import qualified: filter and toList are generic names.
 module Mastermind.Types.ConfigSet
   ( ConfigSet

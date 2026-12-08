@@ -47,7 +47,7 @@ executable mastermind
     , vty-unix       >=0.4
 
   hs-source-dirs:   .
-  default-language: Haskell2010
+  default-language: GHC2024
   ghc-options:      -rtsopts -threaded -with-rtsopts=-N
 
 test-suite golden
@@ -76,5 +76,5 @@ test-suite golden
     , random
 
   hs-source-dirs:   test .
-  default-language: Haskell2010
+  default-language: GHC2024
   ghc-options:      -rtsopts
