@@ -14,6 +14,12 @@ void *mastermind_start(void)
         return NULL;
     }
 
+    /* Accept Shift-Backspace in both CSI-u and xterm modifyOtherKeys form. */
+    define_key("\033[8;2u", KEY_SDC);
+    define_key("\033[127;2u", KEY_SDC);
+    define_key("\033[27;2;8~", KEY_SDC);
+    define_key("\033[27;2;127~", KEY_SDC);
+
     return screen;
 }
 
@@ -55,11 +61,12 @@ int mastermind_key(void)
     switch (key) {
     case KEY_LEFT:      return 2;
     case KEY_RIGHT:     return 6;
-    case KEY_DC:        return 4;
+    case KEY_SDC:       return -2;
     case KEY_PPAGE:     return 16;
     case KEY_NPAGE:     return 14;
+    case KEY_DC:
     case KEY_BACKSPACE:
-    case 127:           return 8;
+    case 127:           return '\b';
     case KEY_ENTER:
     case '\r':          return '\n';
     default:            return key;

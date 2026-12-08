@@ -77,10 +77,14 @@ readGuess showHints suggestion requiredColors scored grid = edit initialDigits i
                  [ formatGridRow ("guess> " ++ digits) (map showSlot preview)
                  , status
                  ]
+          clearToward move =
+            let target = if digits !! cursor == '_' then move cursor else cursor
+            in edit (replace target '_' digits) target "" page
       withCString (unlines rows) $ \frame ->
         draw frame (fromIntegral (length historyRows)) (fromIntegral (7 + cursor))
       key <- readKey
       case key of
+        -2 -> edit initialDigits initialCursor "" page  -- Shift-Delete
         -1 -> pure Nothing
         27 -> pure Nothing
         9  -> edit (fromConfig suggestion) cursor "" page
@@ -88,16 +92,16 @@ readGuess showHints suggestion requiredColors scored grid = edit initialDigits i
           Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
           Left _ -> edit digits cursor "Use each digit only once." page
           Right guess -> pure (Just guess)
-        2 -> edit digits (max 0 (cursor - 1)) "" page
+        2 -> edit digits (previous cursor) "" page
         6 -> edit digits (next cursor) "" page
         16 -> edit digits cursor message (min maxOffset (page + capacity))
         14 -> edit digits cursor message (max 0 (page - capacity))
-        8 -> let prior = if digits !! cursor == '_' then max 0 (cursor - 1) else cursor
-             in edit (replace prior '_' digits) prior "" page
-        4 -> edit (replace cursor '_' digits) cursor "" page
+        8  -> clearToward previous
+        32 -> clearToward next
         _ | key >= 48 && key <= 57 -> edit (replace cursor (chr (fromIntegral key)) digits) (next cursor) "" page
           | otherwise -> edit digits cursor message page
 
+    previous cursor = max 0 (cursor - 1)
     next cursor = min (arity - 1) (cursor + 1)
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits
     showSlot [] = "-"
