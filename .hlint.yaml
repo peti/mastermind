@@ -1,0 +1,3 @@
+# .hlint.yaml -- https://github.com/ndmitchell/hlint
+
+- ignore: {name: Use tuple-section}

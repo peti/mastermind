@@ -36,7 +36,7 @@ genConfig = genConfig' arity []
 genConfig' :: Int -> [Int] -> IO Config
 genConfig' 0 is = return (toConfig (map (alphabet !!) (reverse is)))
 genConfig' n is = do i <- randomRIO (0, length alphabet - 1)
-                     if (i `elem` is)
+                     if i `elem` is
                        then genConfig' n is
                        else genConfig' (n-1) (i:is)
 

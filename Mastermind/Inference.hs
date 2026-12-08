@@ -150,7 +150,7 @@ arrangeGuess previous tried pegs
   where
     rotated = drop 1 (fromConfig previous) ++ take 1 (fromConfig previous)
     replacements = zip (rotated \\ pegs) (pegs \\ rotated)
-    preferred = [ maybe peg id (lookup peg replacements) | peg <- rotated ]
+    preferred = [ fromMaybe peg (lookup peg replacements) | peg <- rotated ]
     repeats = length . filter id . zipWith (flip elem) tried
     preferredRepeats = repeats preferred
     best = minimumBy (comparing repeats) (permutations pegs)
