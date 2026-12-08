@@ -17,7 +17,7 @@ data AutoMode = AutoNone | AutoColors | AutoAll
 data Options = Options { autoMode :: AutoMode, showHints :: Bool }
 
 parseOptions :: [String] -> Either String Options
-parseOptions = foldM parse (Options AutoColors False)
+parseOptions = foldM parse (Options AutoNone False)
   where
     parse options arg = case arg of
       "--auto"        -> Right options { autoMode = AutoAll }
