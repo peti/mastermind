@@ -18,7 +18,7 @@ source-repository head
   location: https://github.com/peti/mastermind.git
 
 executable mastermind
-  main-is:          master-mind.hs
+  main-is:          Main.hs
   other-modules:
     Mastermind.Inference
     Mastermind.Terminal
