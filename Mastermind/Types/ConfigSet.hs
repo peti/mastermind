@@ -1,3 +1,5 @@
+{-# LANGUAGE FlexibleContexts #-}
+
 -- Import qualified: filter and toList are generic names.
 module Mastermind.Types.ConfigSet
   ( ConfigSet
@@ -13,13 +15,14 @@ module Mastermind.Types.ConfigSet
 
 import Prelude hiding (filter)
 
-import Combinatorics (variate)
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Control.Monad.ST (ST, runST)
+import Data.Array.Base (unsafeAt, unsafeRead, unsafeWrite)
 import Data.Array.ST (STUArray, newArray, newArray_, readArray, runSTUArray, writeArray)
 import Data.Array.Unboxed (UArray, listArray, (!))
 import Data.Array.Unsafe (unsafeFreeze)
-import Data.Word (Word8)
+import Data.Bits (setBit, testBit)
+import Data.Word (Word64, Word8)
 import Mastermind.Types.Config
 import Mastermind.Types.History
 import Mastermind.Types.Peg
@@ -36,13 +39,34 @@ data ConfigSet = ConfigSet !Int !Int !(UArray Int Word8)  -- width, size, bytes
 instance Show ConfigSet where
   showsPrec d = showsPrec d . toList
 
+-- All arrangements of width distinct pegs, in lexicographic order of the
+-- pegs' positions in the alphabet. Fill the array depth first: the prefix
+-- buffer holds the pegs chosen so far, and every complete prefix is copied
+-- out as the next configuration.
 configSpace :: Rules -> ConfigSet
-configSpace rules = ConfigSet width count (listArray (0, width * count - 1) bytes)
+configSpace rules = runST $ do
+  out <- newBytes (width * count)
+  prefix <- newBytes width
+  let place j used next
+        | j == width = do
+            forM_ [0 .. width - 1] $ \k -> unsafeRead prefix k >>= unsafeWrite out (next * width + k)
+            pure (next + 1)
+        | otherwise = go 0 next
+        where
+          go p n
+            | p == pegCount = pure n
+            | testBit used p = go (p + 1) n
+            | otherwise = do
+                unsafeWrite prefix j (unsafeAt codes p)
+                place (j + 1) (setBit used p) n >>= go (p + 1)
+  _ <- place 0 (0 :: Word64) 0
+  ConfigSet width count <$> unsafeFreeze out
   where
     width = arity rules
-    pegs = alphabetPegs (alphabet rules)
-    count = product [length pegs - width + 1 .. length pegs]
-    bytes = [ fromPeg peg | cfg <- variate width pegs, peg <- cfg ]
+    pegs = map fromPeg (alphabetPegs (alphabet rules))
+    pegCount = length pegs
+    codes = listArray (0, pegCount - 1) pegs :: UArray Int Word8
+    count = product [pegCount - width + 1 .. pegCount]
 
 size :: ConfigSet -> Int
 size (ConfigSet _ count _) = count
@@ -59,16 +83,27 @@ filter :: (Config -> Bool) -> ConfigSet -> ConfigSet
 filter keep set = select (keep . index set) set
 
 -- Same as filter (\cfg -> match cfg guess == score), but compares the bytes
--- directly instead of building a Config for every candidate.
+-- directly instead of building a Config for every candidate. A table maps
+-- every byte to its position in the guess, or to -1 if the guess lacks it,
+-- so one lookup per byte decides both the hit and the color.
 filterMatching :: Round -> ConfigSet -> ConfigSet
-filterMatching (guess, score) set@(ConfigSet width _ bytes) = select matches set
+filterMatching (guess, Score wantHits wantColors) set@(ConfigSet width _ bytes) = select matches set
   where
-    guessed = map fromPeg (fromConfig guess)
-    matches i = Score hits colors == score
+    slots :: UArray Int Int
+    slots = runSTUArray $ do
+      table <- newArray (0, 255) (-1)
+      forM_ (zip [0 ..] (fromConfig guess)) $ \(j, peg) -> writeArray table (fromIntegral (fromPeg peg)) j
+      pure table
+    matches i = count 0 0 0
       where
-        byte j = bytes ! (i * width + j)
-        hits = length [ () | (j, peg) <- zip [0 ..] guessed, byte j == peg ]
-        colors = length [ () | j <- [0 .. width - 1], byte j `elem` guessed ]
+        base = i * width
+        count :: Int -> Int -> Int -> Bool
+        count j hits colors
+          | j == width = hits == wantHits && colors == wantColors
+          | otherwise =
+              let slot = unsafeAt slots (fromIntegral (unsafeAt bytes (base + j)))
+              in if slot < 0 then count (j + 1) hits colors
+                 else count (j + 1) (if slot == j then hits + 1 else hits) (colors + 1)
 
 -- For every position, the pegs that occur there in some configuration, in
 -- ascending order. Pegs are ASCII codes, so 128 marks per position suffice.
@@ -105,15 +140,20 @@ commonPegs (ConfigSet width count bytes)
 -- first so that the result array gets exactly the right size.
 select :: (Int -> Bool) -> ConfigSet -> ConfigSet
 select keep (ConfigSet width count bytes) = runST $ do
+  marks <- newArray (0, max 0 (count - 1)) False :: ST s (STUArray s Int Bool)
+  let mark i survivors
+        | i == count = pure survivors
+        | keep i = unsafeWrite marks i True >> mark (i + 1) (survivors + 1)
+        | otherwise = mark (i + 1) survivors
+  survivors <- mark 0 0
   out <- newBytes (width * survivors)
-  forM_ (zip [0 ..] kept) $ \(n, i) ->
-    forM_ [0 .. width - 1] $ \j ->
-      writeArray out (n * width + j) (bytes ! (i * width + j))
+  let copy i n = when (n < survivors) $ do
+        kept <- unsafeRead marks i
+        if not kept then copy (i + 1) n else do
+          forM_ [0 .. width - 1] $ \j -> unsafeWrite out (n * width + j) (unsafeAt bytes (i * width + j))
+          copy (i + 1) (n + 1)
+  copy 0 0
   ConfigSet width survivors <$> unsafeFreeze out
-  where
-    marks = listArray (0, count - 1) (map keep [0 .. count - 1]) :: UArray Int Bool
-    kept = [ i | i <- [0 .. count - 1], marks ! i ]
-    survivors = length kept
 
 newBytes :: Int -> ST s (STUArray s Int Word8)
 newBytes n = newArray_ (0, n - 1)
