@@ -7,7 +7,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
-import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, forEngine, makeGuess, previewPositions, solutions)
+import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, completeGuess, forEngine, makeGuess, previewPositions, solutions)
 import Mastermind.Types
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
@@ -88,12 +88,14 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
   where
     grids = solutions knowledge
     exactCount = candidateCount knowledge
-    initialDigits = map initialDigit (forEngine Human grids)
+    initialDigits = map (fillDigit '_') (forEngine Human grids)
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
-    initialDigit [peg] = peg
-    initialDigit _     = '_'
+    fillDigit '_' [peg] = peg
+    fillDigit digit _   = digit
 
-    edit digits cursor message offset = do
+    edit = editDraft False
+
+    editDraft afterTab digits cursor message offset = do
       settings <- readIORef selectedView
       (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
       let engine = selectedEngine settings
@@ -164,6 +166,13 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
           edit (fromConfig guess) cursor "" page
         EvKey (KChar 'a') [MCtrl] -> moveCursor 0
         EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot
+        EvKey (KChar '\t') [] -> case inferred of
+          Just inferredGrid
+            | afterTab -> do
+                completion <- completeGuess engine knowledge inferredGrid
+                edit (maybe digits fromConfig completion) cursor "" page
+            | otherwise -> editDraft True (zipWith fillDigit digits inferredGrid) cursor "" page
+          Nothing -> edit digits cursor message page
         EvKey KEnter [] -> case toConfig' digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill all five slots before submitting." page
           Left _ -> edit digits cursor "Use each digit only once." page
@@ -177,6 +186,7 @@ readGuess (Terminal terminal selectedView) showHints scored knowledge = edit ini
         EvKey KBS [] -> clearToward previous
         EvKey key [] | key == KDel || key == KChar ' ' -> clearToward next
         EvKey (KChar digit) [] | digit `elem` alphabet -> edit (replace cursor digit digits) (next cursor) "" page
+        EvResize _ _ -> editDraft afterTab digits cursor message page
         _ -> edit digits cursor message page
 
     renderRow "" = Vty.char Vty.defAttr ' '

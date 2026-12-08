@@ -5,6 +5,7 @@ import Data.List
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import Mastermind.Types
+import System.Random (randomRIO)
 
 data Knowledge = Knowledge
   { history :: History
@@ -172,9 +173,22 @@ positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
-    arrangements [] = [[]]
-    arrangements (choices:rest) =
-      [ peg : suffix | peg <- choices, suffix <- arrangements (map (delete peg) rest) ]
+-- Try the live grid in a random order and stop at the first fitting code.
+completeGuess :: PositionGrid -> IO (Maybe Guess)
+completeGuess grid = do
+  shuffled <- traverse shuffle grid
+  pure (toConfig <$> listToMaybe (arrangements shuffled))
+  where
+    shuffle [] = pure []
+    shuffle choices = do
+      index <- randomRIO (0, length choices - 1)
+      let peg = choices !! index
+      (peg :) <$> shuffle (delete peg choices)
+
+arrangements :: PositionGrid -> [[Peg]]
+arrangements [] = [[]]
+arrangements (choices:rest) =
+  [ peg : suffix | peg <- choices, suffix <- arrangements (map (delete peg) rest) ]
 
 data HitClue = HitClue { hitsNeeded :: Int
                        , cluePlacements :: [Placement]

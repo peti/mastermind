@@ -10,6 +10,7 @@ module Mastermind.Inference.Computer
   , unambiguous
   , newRound
   , makeGuess
+  , completeGuess
   , configSpace
   , validConfigs
   ) where
@@ -17,6 +18,7 @@ module Mastermind.Inference.Computer
 import Combinatorics (variate)
 import Control.Monad.State.Strict (State, get, put)
 import Data.List (intersect, sort, union)
+import Data.Maybe (fromMaybe)
 import Mastermind.Types
 import System.Random (randomRIO)
 
@@ -58,9 +60,12 @@ confirmedColors knowledge = case candidates knowledge of
 
 -- Tentative placements restrict the surviving codes without updating the game.
 previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
-previewPositions knowledge grid = case filter fits (candidates knowledge) of
+previewPositions knowledge grid = case matchingCandidates knowledge grid of
   [] -> Nothing
   survivors -> Just (candidateGrid survivors)
+
+matchingCandidates :: Knowledge -> PositionGrid -> [Config]
+matchingCandidates knowledge grid = filter fits (candidates knowledge)
   where
     fits cfg = length grid == arity && and (zipWith elem (fromConfig cfg) grid)
 
@@ -76,6 +81,15 @@ newRound entry = do
 -- Each surviving guess is consistent with the entire history. In an unsolved
 -- game, scoring one either solves the game or rules out at least that guess.
 makeGuess :: Knowledge -> IO Guess
-makeGuess knowledge = case candidateCount knowledge of
-  0 -> error "makeGuess: no configuration matches the scored history"
-  n -> (candidates knowledge !!) <$> randomRIO (0, n - 1)
+makeGuess knowledge =
+  fromMaybe (error "makeGuess: no configuration matches the scored history")
+    <$> pickCandidate (candidates knowledge)
+
+completeGuess :: Knowledge -> PositionGrid -> IO (Maybe Guess)
+completeGuess knowledge = pickCandidate . matchingCandidates knowledge
+
+pickCandidate :: [Config] -> IO (Maybe Guess)
+pickCandidate [] = pure Nothing
+pickCandidate remaining = do
+  index <- randomRIO (0, length remaining - 1)
+  pure (Just (remaining !! index))

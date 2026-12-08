@@ -11,6 +11,7 @@ module Mastermind.Inference
   , previewPositions
   , newRound
   , makeGuess
+  , completeGuess
   ) where
 
 import Control.Monad.State.Strict (State, evalState, runState, state)
@@ -58,3 +59,7 @@ newRound entry = state $ \(Knowledge human exact) ->
 makeGuess :: Engine -> Knowledge -> IO Guess
 makeGuess Human      (Knowledge human _) = pure (evalState Human.makeGuess human)
 makeGuess Exhaustive (Knowledge _ exact) = Computer.makeGuess exact
+
+completeGuess :: Engine -> Knowledge -> PositionGrid -> IO (Maybe Guess)
+completeGuess Human      _                   = Human.completeGuess
+completeGuess Exhaustive (Knowledge _ exact) = Computer.completeGuess exact

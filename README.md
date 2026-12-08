@@ -13,7 +13,10 @@ by default for that game, or `--inference=human` to open Human Inference.
 Both views use the same scored guesses. Press **v** to switch between possible
 digits by position and the union of possible colors.
 **Ctrl-G** fills in a guess from the active view. In Exhaustive Search, it picks
-a random code that matches all scored guesses.
+a random code that matches all scored guesses. **Tab** fills in any empty
+positions that have only one possible peg in the live grid. Press **Tab** twice
+in a row to randomly fill the remaining positions, keeping the pegs already
+entered.
 
 Press **h** to show or hide excluded pegs in the terminal history. Hiding is
 enabled by default (`--hide=yes`). Use `--hide=no` to start with full guesses.
