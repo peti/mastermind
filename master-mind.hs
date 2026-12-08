@@ -16,18 +16,29 @@ import Text.Printf
 data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
-data Options = Options { autoMode :: AutoMode, showHints :: Bool, showHelp :: Bool }
+data Options = Options
+  { autoMode :: AutoMode
+  , showHints :: Bool
+  , showHelp :: Bool
+  , secretCode :: Maybe Config
+  }
 
 parseOptions :: [String] -> Either String Options
 parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
-    (updates, [], []) -> foldl (flip ($)) (Options AutoNone False False) <$> sequence updates
-    (_, operands, errors) -> Left (concat errors ++ concatMap unexpected operands)
+    (updates, operands, []) -> do
+      options <- foldl (flip ($)) (Options AutoNone False False Nothing) <$> sequence updates
+      secret <- parseSecret operands
+      pure options { secretCode = secret }
+    (_, _, errors) -> Left (concat errors)
   where
-    unexpected operand = "Unexpected argument " ++ show operand ++ "\n"
+    parseSecret [] = Right Nothing
+    parseSecret [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
+                                      (toConfig' code)
+    parseSecret _ = Left "Expected at most one secret code.\n"
 
 helpText :: String
-helpText = usageInfo "Usage: master-mind [OPTIONS]" optionDescriptors
+helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
 
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
@@ -56,7 +67,7 @@ main = do
 
 runGame :: Options -> IO ()
 runGame options = do
-  cfg <- genConfig
+  cfg <- maybe genConfig pure (secretCode options)
   let session prompt = playRounds cfg (autoMode options) prompt (\_ _ -> pure ()) [] initialKnowledge
   terminalResult <- if autoMode options == AutoAll
     then Just <$> session (\_ _ _ _ -> pure Nothing)
