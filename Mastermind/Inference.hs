@@ -72,21 +72,23 @@ makeGuess = do
 oldestRound :: Round -> History -> Round
 oldestRound = foldl' (\_ roundEntry -> roundEntry)
 
+-- Compare each new round with all earlier rounds that changed just one
+-- color, regardless of how the pegs were arranged.
 learnColors :: Round -> History -> ColorKnowledge -> ColorKnowledge
-learnColors entry earlier = refine . observeSwap
+learnColors (guess, score) earlier initial = refine (foldl' observeSwap initial earlier)
   where
-    (opening, baseline) = oldestRound entry earlier
-    current = fromConfig (fst entry)
-    original = fromConfig opening
-    observeSwap colors = case (original \\ current, current \\ original) of
-      ([removed], [inserted]) -> case nPegs (snd entry) - nPegs baseline of
+    current = fromConfig guess
+    observeSwap colors (previousGuess, previousScore) =
+      let previous = fromConfig previousGuess
+      in case (previous \\ current, current \\ previous) of
+        ([removed], [inserted]) -> case nPegs score - nPegs previousScore of
           1  -> markColors [inserted] [removed] colors
           -1 -> markColors [removed] [inserted] colors
-          0  -> colors { equivalent = equivalent colors `union` [(removed, inserted)] }
-          _ -> colors
-      _ -> colors
+          0  -> colors { equivalent = equivalent colors `union` [colorPair removed inserted] }
+          _  -> colors
+        _ -> colors
 
-    counts = (alphabet, arity) : [ (fromConfig guess, nPegs score) | (guess, score) <- entry : earlier ]
+    counts = (alphabet, arity) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
     refine colors
       | updated == colors = colors
       | otherwise         = refine updated
@@ -110,6 +112,12 @@ learnFromCount colors (pegs, count)
   where
     unresolved = pegs \\ (present colors ++ absent colors)
     needed = count - length (pegs `intersect` present colors)
+
+-- Ties are symmetric, even if a later guess swaps a peg back in.
+colorPair :: Peg -> Peg -> (Peg, Peg)
+colorPair a b
+  | a <= b    = (a, b)
+  | otherwise = (b, a)
 
 -- An unchanged count under a one-color swap means both colors share the
 -- same status. Learning either end of a tie also classifies the other.
@@ -138,7 +146,7 @@ colorGuess colors latest earlier = case chooseSwap of
       ([], peg:_) -> fmap (\reference -> (reference, peg)) (listToMaybe inside)
       (peg:_, []) -> fmap (\reference -> (peg, reference)) (listToMaybe outside)
       (pegs, replacement:_) ->
-        listToMaybe [ (peg, replacement) | peg <- pegs, (peg, replacement) `notElem` equivalent colors ]
+        listToMaybe [ (peg, replacement) | peg <- pegs, colorPair peg replacement `notElem` equivalent colors ]
       ([], []) -> Nothing
 
 -- Prefer rotating the latest guess left, unless another arrangement tries
