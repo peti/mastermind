@@ -41,7 +41,7 @@ initialKnowledge rules = Knowledge rules [] (configSpace rules)
 
 solutions :: Knowledge -> PositionGrid
 solutions knowledge
-  | null (history knowledge) = replicate (arity rules) (sort (alphabet rules))
+  | null (history knowledge) = replicate (arity rules) (sort (alphabetPegs (alphabet rules)))
   | otherwise = candidateGrid (arity rules) (candidates knowledge)
   where
     rules = gameRules knowledge

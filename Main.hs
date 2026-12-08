@@ -50,7 +50,7 @@ parseOptions args = first (++ helpText) $
       }
     parseSecret _ [] = Right Nothing
     parseSecret rules [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
-                                      (toConfig' rules code)
+                                      (parseConfig rules code)
     parseSecret _ _ = Left "Expected at most one secret code.\n"
 
 defaultAlphabet :: Alphabet
@@ -65,7 +65,7 @@ helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
   [ Option [] ["alphabet"] (ReqArg (Right . setAlphabet) "PEGS")
-      ("Choose distinct alphanumeric pegs (default: " ++ defaultAlphabet ++ ")")
+      ("Choose distinct ASCII letters or digits as pegs (default: " ++ defaultAlphabet ++ ")")
   , Option [] ["positions"] (ReqArg parsePositions "N")
       ("Set the number of slots (default: " ++ show defaultArity ++ ")")
   , Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
@@ -161,7 +161,7 @@ readLineGuess rules = do
     line <- getLine
     case words line of
       []    -> readLineGuess rules
-      (w:_) -> case toConfig' rules w of
+      (w:_) -> case parseConfig rules w of
         Left err -> printf "*** %s\n" err >> readLineGuess rules
         Right guess -> pure (Just guess)
 
@@ -173,4 +173,4 @@ printRound rules engine snapshot discovered = do
 printHistory :: History -> IO ()
 printHistory hst =
   forM_ (reverse hst) $ \(guess, feedback) ->
-    printf "%s    [%d/%d]\n" (fromConfig guess) (nPos feedback) (nPegs feedback)
+    printf "%s    [%d/%d]\n" (showPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)

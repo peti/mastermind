@@ -30,7 +30,7 @@ type InferenceEngine = State Knowledge
 initialKnowledge :: Rules -> Knowledge
 initialKnowledge rules = Knowledge rules [] (replicate (arity rules) pegs) initialPhase
   where
-    pegs = alphabet rules
+    pegs = alphabetPegs (alphabet rules)
     initialPhase
       | arity rules == length pegs = ResolvePositions (sort pegs)
       | otherwise = DiscoverColors (ColorKnowledge [] [] [])
@@ -60,7 +60,7 @@ newRound entry = do
         resolved -> resolved
       grid = case nextPhase of
         DiscoverColors colors ->
-          inferPositionsWith (arity rules) (present colors) (alphabet rules \\ absent colors) rounds
+          inferPositionsWith (arity rules) (present colors) (alphabetPegs (alphabet rules) \\ absent colors) rounds
         ResolvePositions pegs -> inferPositionsWith (arity rules) pegs pegs rounds
   put (Knowledge rules rounds grid nextPhase)
   pure grid
@@ -74,7 +74,7 @@ makeGuess = do
   pure $ case unambiguous rules (solutions knowledge) of
     Just config -> config
     Nothing -> case (phase knowledge, history knowledge) of
-      (DiscoverColors _, []) -> Config (take (arity rules) (alphabet rules))
+      (DiscoverColors _, []) -> Config (take (arity rules) (alphabetPegs (alphabet rules)))
       (DiscoverColors colors, latest:earlier) -> colorGuess rules colors latest earlier
       (ResolvePositions _, rounds) -> positionGuess (solutions knowledge) rounds
 
@@ -97,7 +97,7 @@ learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap in
           _  -> colors
         _ -> colors
 
-    counts = (alphabet rules, arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
+    counts = (alphabetPegs (alphabet rules), arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
     refine colors
       | updated == colors = colors
       | otherwise         = refine updated
@@ -145,8 +145,8 @@ colorGuess rules colors latest earlier = case chooseSwap of
   Nothing -> error "makeGuess: inconsistent color clues"
   where
     inside = fromConfig (fst (oldestRound latest earlier))
-    outside = alphabet rules \\ inside
-    unknown = alphabet rules \\ (present colors ++ absent colors)
+    outside = alphabetPegs (alphabet rules) \\ inside
+    unknown = alphabetPegs (alphabet rules) \\ (present colors ++ absent colors)
     tried = foldl' (\slots (guess, _) -> zipWith union slots (map pure (fromConfig guess)))
                    (replicate (arity rules) []) (latest : earlier)
     -- Keep testing the same replacement after a tie, using a fresh peg

@@ -58,7 +58,7 @@ goldenFile rules = "test/golden/" ++ alphabet rules ++ "-" ++ show (arity rules)
 runSuite :: Bool -> Suite -> IO Bool
 runSuite accept (Suite rules step) = do
   let path = goldenFile rules
-      secrets = every step (allCodes (arity rules) (alphabet rules))
+      secrets = every step (allCodes (arity rules) (alphabetPegs (alphabet rules)))
   actual <- unlines . concat <$> mapM (playGame rules) secrets
   if accept
     then writeFile path actual >> putStrLn ("wrote " ++ path) >> pure True
@@ -96,13 +96,13 @@ allCodes n pegs = [ peg : rest | peg <- pegs, rest <- allCodes (n - 1) (delete p
 -- Mirror Main.playRounds: stop as soon as the grid determines the code,
 -- otherwise play the engine's guess and record the scored round.
 playGame :: Rules -> [Peg] -> IO [String]
-playGame rules secretPegs = (("secret " ++ secretPegs) :) <$> go (1 :: Int) (initialKnowledge rules)
+playGame rules secretPegs = (("secret " ++ showPegs secretPegs) :) <$> go (1 :: Int) (initialKnowledge rules)
   where
     secret = Config secretPegs
     go n knowledge = case unambiguous rules (forEngine Human (solutions knowledge)) of
       Just solved
         | solved == secret -> pure ["  solved in " ++ show (n - 1) ++ " rounds"]
-        | otherwise -> pure ["  WRONG SOLUTION " ++ fromConfig solved]
+        | otherwise -> pure ["  WRONG SOLUTION " ++ showPegs (fromConfig solved)]
       Nothing
         | n > maxRounds -> pure ["  gave up after " ++ show maxRounds ++ " rounds"]
         | otherwise -> do
@@ -112,9 +112,9 @@ playGame rules secretPegs = (("secret " ++ secretPegs) :) <$> go (1 :: Int) (ini
               Right guess -> do
                 let score = match secret guess
                     (grids, next) = runState (newRound (guess, score)) knowledge
-                    line = "  " ++ fromConfig guess ++ "  " ++ show (nPos score) ++ "/" ++ show (nPegs score)
+                    line = "  " ++ showPegs (fromConfig guess) ++ "  " ++ show (nPos score) ++ "/" ++ show (nPegs score)
                            ++ "  " ++ showGrid (forEngine Human grids)
-                           ++ "  colors " ++ showPegs (confirmedColors Human next)
+                           ++ "  colors " ++ showChoices (confirmedColors Human next)
                 rest <- line `seq` go (n + 1) next
                 pure (line : rest)
 
@@ -122,9 +122,9 @@ forceConfig :: Config -> Config
 forceConfig cfg = length (fromConfig cfg) `seq` cfg
 
 showGrid :: PositionGrid -> String
-showGrid = unwords . map showPegs
+showGrid = unwords . map showChoices
 
-showPegs :: PegSet -> String
-showPegs [] = "-"
-showPegs pegs = pegs
+showChoices :: PegSet -> String
+showChoices [] = "-"
+showChoices pegs = showPegs pegs
 
