@@ -2,6 +2,8 @@ module Mastermind.Types
   ( module Mastermind.Types.Alphabet
   , module Mastermind.Types.Arity
   , module Mastermind.Types.Config
+  , ConfigSet
+  , configSpace
   , module Mastermind.Types.History
   , module Mastermind.Types.Peg
   , PegSet
@@ -16,6 +18,7 @@ module Mastermind.Types
 import Mastermind.Types.Alphabet
 import Mastermind.Types.Arity
 import Mastermind.Types.Config
+import Mastermind.Types.ConfigSet (ConfigSet, configSpace)
 import Mastermind.Types.History
 import Mastermind.Types.Peg
 import Mastermind.Types.PegSet (PegSet)

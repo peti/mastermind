@@ -29,6 +29,7 @@ executable mastermind
     Mastermind.Types.Alphabet
     Mastermind.Types.Arity
     Mastermind.Types.Config
+    Mastermind.Types.ConfigSet
     Mastermind.Types.History
     Mastermind.Types.Peg
     Mastermind.Types.PegSet
@@ -37,6 +38,7 @@ executable mastermind
 
   build-depends:
     , base           >=4   && <5
+    , array
     , bytestring
     , combinatorial
     , mtl
@@ -60,6 +62,7 @@ test-suite golden
     Mastermind.Types.Alphabet
     Mastermind.Types.Arity
     Mastermind.Types.Config
+    Mastermind.Types.ConfigSet
     Mastermind.Types.History
     Mastermind.Types.Peg
     Mastermind.Types.PegSet
@@ -68,6 +71,7 @@ test-suite golden
 
   build-depends:
     , base           >=4 && <5
+    , array
     , bytestring
     , combinatorial
     , mtl

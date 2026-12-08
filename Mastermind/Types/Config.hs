@@ -6,11 +6,9 @@ module Mastermind.Types.Config
   , toConfig'
   , parseConfig
   , genConfig
-  , configSpace
   , match
   ) where
 
-import Combinatorics (variate)
 import Data.ByteString.Short (ShortByteString, index, pack, unpack)
 import qualified Data.ByteString.Short as Short
 import Data.List (delete, nub)
@@ -67,9 +65,6 @@ genConfig' n pegs = do
   choice <- randomRIO (0, length pegs - 1)
   let peg = pegs !! choice
   (peg :) <$> genConfig' (n - 1) (delete peg pegs)
-
-configSpace :: Rules -> [Config]
-configSpace rules = unsafeToConfig <$> variate (arity rules) (alphabetPegs (alphabet rules))
 
 -- Work on the bytes directly: the exhaustive engine scores every candidate.
 match :: Config -> Guess -> Score
