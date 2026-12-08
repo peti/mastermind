@@ -16,7 +16,7 @@ module Mastermind.Inference.Computer
   ) where
 
 import Control.Monad.State.Strict (State, get, put)
-import Data.List (intersect, sort, union)
+import Data.List (sort)
 import Data.Maybe (fromMaybe)
 import Mastermind.Types
 import qualified Mastermind.Types.ConfigSet as ConfigSet
@@ -41,32 +41,24 @@ initialKnowledge rules = Knowledge rules [] (configSpace rules)
 solutions :: Knowledge -> PositionGrid
 solutions knowledge
   | null (history knowledge) = replicate (arity rules) (PegSet.fromList (sort (alphabetPegs (alphabet rules))))
-  | otherwise = candidateGrid (arity rules) (candidates knowledge)
+  | otherwise = candidateGrid (candidates knowledge)
   where
     rules = gameRules knowledge
 
-candidateGrid :: Int -> ConfigSet -> PositionGrid
-candidateGrid positions = map (PegSet.fromList . sort) . foldl' addCandidate (replicate positions []) . ConfigSet.toList
-  where
-    addCandidate grid cfg = zipWith union grid (map pure (fromConfig cfg))
+candidateGrid :: ConfigSet -> PositionGrid
+candidateGrid = map PegSet.fromList . ConfigSet.pegsByPosition
 
 candidateCount :: Knowledge -> Int
 candidateCount = ConfigSet.size . candidates
 
 confirmedColors :: Knowledge -> PegSet
-confirmedColors knowledge = case ConfigSet.toList (candidates knowledge) of
-  [] -> PegSet.fromList []
-  cfg:rest
-    | arity rules == alphabetSize (alphabet rules) -> PegSet.fromList (sort (fromConfig cfg))
-    | otherwise -> PegSet.fromList (sort (foldl' intersect (fromConfig cfg) (map fromConfig rest)))
-  where
-    rules = gameRules knowledge
+confirmedColors = PegSet.fromList . ConfigSet.commonPegs . candidates
 
 -- Tentative placements restrict the surviving codes without updating the game.
 previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
 previewPositions knowledge grid
   | ConfigSet.size survivors == 0 = Nothing
-  | otherwise = Just (candidateGrid (arity (gameRules knowledge)) survivors)
+  | otherwise = Just (candidateGrid survivors)
   where
     survivors = matchingCandidates knowledge grid
 
