@@ -4,7 +4,7 @@ module Mastermind.Types
   , module Mastermind.Types.Config
   , module Mastermind.Types.History
   , module Mastermind.Types.Peg
-  , module Mastermind.Types.PegSet
+  , PegSet
   , module Mastermind.Types.Rules
   , module Mastermind.Types.Score
   , Placement
@@ -18,7 +18,8 @@ import Mastermind.Types.Arity
 import Mastermind.Types.Config
 import Mastermind.Types.History
 import Mastermind.Types.Peg
-import Mastermind.Types.PegSet
+import Mastermind.Types.PegSet (PegSet)
+import qualified Mastermind.Types.PegSet as PegSet
 import Mastermind.Types.Rules
 import Mastermind.Types.Score
 
@@ -27,7 +28,7 @@ type PositionGrid = [PegSet]
 
 unambiguous :: Rules -> PositionGrid -> Maybe Config
 unambiguous rules grid = do
-  pegs <- traverse onlyPeg grid
+  pegs <- traverse (onlyPeg . PegSet.toList) grid
   either (const Nothing) Just (toConfig' rules pegs)
   where
     onlyPeg [peg] = Just peg

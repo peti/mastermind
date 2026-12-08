@@ -10,6 +10,7 @@ import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
 import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, completeGuess, forEngine, makeGuess, previewPositions, solutions)
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
 import System.IO (hIsTerminalDevice, stdin, stdout)
@@ -34,7 +35,7 @@ formatRoundWith :: Int -> Engine -> GridView -> (Guess -> String) -> ScoredRound
 formatRoundWith column engine view showGuess ((guess, score), grids) =
   formatGridRow column view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
 
-maskWrongPegs :: PegSet -> Guess -> String
+maskWrongPegs :: [Peg] -> Guess -> String
 maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then showPeg peg else '_') . fromConfig
 
 gridColumn :: Rules -> Int
@@ -51,8 +52,8 @@ formatGridRow :: Int -> GridView -> String -> PositionGrid -> String
 formatGridRow column view label grid = label ++ replicate (column - displayWidth label) ' ' ++ shown
   where
     shown = case view of
-      Positions -> intercalate "  " (map showChoices grid)
-      Colors    -> showChoices (sort (nub (concat grid)))
+      Positions -> intercalate "  " (map (showChoices . PegSet.toList) grid)
+      Colors    -> showChoices (sort (nub (concatMap PegSet.toList grid)))
     showChoices [] = "-"
     showChoices pegs = showPegs pegs
 
@@ -99,8 +100,9 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
     exactCount = candidateCount knowledge
     initialDigits = map (fillDigit '_') (forEngine Human grids)
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
-    fillDigit '_' [peg] = showPeg peg
-    fillDigit digit _   = digit
+    fillDigit digit cell = case (digit, PegSet.toList cell) of
+      ('_', [peg]) -> showPeg peg
+      _            -> digit
 
     edit = editDraft False
 
@@ -110,7 +112,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
       let engine = selectedEngine settings
           view = gridView settings
           grid = forEngine engine grids
-          knownColors = nub (concat grid)
+          knownColors = nub (concatMap PegSet.toList grid)
           assumed = assumePlacements (alphabet rules) digits grid
           inferred = previewPositions engine knowledge assumed
           preview = fromMaybe assumed inferred
@@ -209,7 +211,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
 -- A tentative peg occupies its slot and is unavailable in every other slot.
 assumePlacements :: Alphabet -> String -> PositionGrid -> PositionGrid
 assumePlacements pegs digits grid =
-  [ [ peg | peg <- choices, all (compatible (pos, peg)) assumptions ]
+  [ PegSet.fromList [ peg | peg <- PegSet.toList choices, all (compatible (pos, peg)) assumptions ]
   | (pos, choices) <- zip [0..] grid ]
   where
     assumptions = [ (pos, peg) | (pos, digit) <- zip [0..] digits, peg <- rights [makePeg pegs digit] ]

@@ -19,6 +19,7 @@ import Control.Monad.State.Strict (State, get, put)
 import Data.List (intersect, sort, union)
 import Data.Maybe (fromMaybe)
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
 
 validConfigs :: Rules -> History -> [Config]
@@ -41,13 +42,13 @@ initialKnowledge rules = Knowledge rules [] (configSpace rules)
 
 solutions :: Knowledge -> PositionGrid
 solutions knowledge
-  | null (history knowledge) = replicate (arity rules) (sort (alphabetPegs (alphabet rules)))
+  | null (history knowledge) = replicate (arity rules) (PegSet.fromList (sort (alphabetPegs (alphabet rules))))
   | otherwise = candidateGrid (arity rules) (candidates knowledge)
   where
     rules = gameRules knowledge
 
 candidateGrid :: Int -> [Config] -> PositionGrid
-candidateGrid positions = map sort . foldl' addCandidate (replicate positions [])
+candidateGrid positions = map (PegSet.fromList . sort) . foldl' addCandidate (replicate positions [])
   where
     addCandidate grid cfg = zipWith union grid (map pure (fromConfig cfg))
 
@@ -56,10 +57,10 @@ candidateCount = length . candidates
 
 confirmedColors :: Knowledge -> PegSet
 confirmedColors knowledge = case candidates knowledge of
-  [] -> []
+  [] -> PegSet.fromList []
   cfg:rest
-    | arity rules == alphabetSize (alphabet rules) -> sort (fromConfig cfg)
-    | otherwise -> sort (foldl' intersect (fromConfig cfg) (map fromConfig rest))
+    | arity rules == alphabetSize (alphabet rules) -> PegSet.fromList (sort (fromConfig cfg))
+    | otherwise -> PegSet.fromList (sort (foldl' intersect (fromConfig cfg) (map fromConfig rest)))
   where
     rules = gameRules knowledge
 
@@ -72,7 +73,8 @@ previewPositions knowledge grid = case matchingCandidates knowledge grid of
 matchingCandidates :: Knowledge -> PositionGrid -> [Config]
 matchingCandidates knowledge grid = filter fits (candidates knowledge)
   where
-    fits cfg = length grid == arity (gameRules knowledge) && and (zipWith elem (fromConfig cfg) grid)
+    cells = map PegSet.toList grid
+    fits cfg = length cells == arity (gameRules knowledge) && and (zipWith elem (fromConfig cfg) cells)
 
 -- Every candidate already matches all earlier rounds. Apply only the new clue.
 newRound :: Round -> InferenceEngine PositionGrid

@@ -14,6 +14,7 @@ import Control.Monad.State.Strict (runState)
 import Data.List (delete)
 import Mastermind.Inference
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO.Error (catchIOError)
@@ -125,6 +126,7 @@ showGrid :: PositionGrid -> String
 showGrid = unwords . map showChoices
 
 showChoices :: PegSet -> String
-showChoices [] = "-"
-showChoices pegs = showPegs pegs
+showChoices cell = case PegSet.toList cell of
+  []   -> "-"
+  pegs -> showPegs pegs
 

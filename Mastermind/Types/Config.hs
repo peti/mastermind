@@ -11,7 +11,6 @@ module Mastermind.Types.Config
 import Combinatorics (variate)
 import Data.List (delete, intersect, nub)
 import Mastermind.Types.Peg
-import Mastermind.Types.PegSet
 import Mastermind.Types.Rules
 import Mastermind.Types.Score
 import System.Random (randomRIO)
@@ -43,7 +42,7 @@ checkShape rules xs
 genConfig :: Rules -> IO Config
 genConfig rules = Config <$> genConfig' (arity rules) (alphabetPegs (alphabet rules))
 
-genConfig' :: Int -> PegSet -> IO PegSet
+genConfig' :: Int -> [Peg] -> IO [Peg]
 genConfig' 0 _ = pure []
 genConfig' n pegs = do
   index <- randomRIO (0, length pegs - 1)

@@ -7,6 +7,7 @@ import Data.Maybe (fromMaybe)
 import Mastermind.Inference
 import Mastermind.Terminal
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Console.GetOpt (ArgDescr(..), ArgOrder(Permute), OptDescr(..), getOpt, usageInfo)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -142,14 +143,14 @@ playRounds rules cfg engine mode prompt report = go mode
               let entry = (submitted, match cfg submitted)
                   (grids, updated) = runState (newRound entry) knowledge
                   snapshot = (entry, grids)
-                  discovered = if not colorsKnown && length (confirmedColors engine updated) == arity rules
+                  discovered = if not colorsKnown && length (PegSet.toList (confirmedColors engine updated)) == arity rules
                                then Just (history updated)
                                else Nothing
               report snapshot discovered
               go nextMode (snapshot : scored) updated
       where
         solvingEngine = if currentMode == AutoNone then Human else engine
-        colorsKnown = length (confirmedColors engine knowledge) == arity rules
+        colorsKnown = length (PegSet.toList (confirmedColors engine knowledge)) == arity rules
         automated = currentMode == AutoAll || (currentMode == AutoColors && not colorsKnown)
         nextMode = if automated then currentMode else AutoNone
 
