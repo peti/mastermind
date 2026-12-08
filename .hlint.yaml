@@ -1,3 +1,8 @@
 # .hlint.yaml -- https://github.com/ndmitchell/hlint
 
 - ignore: {name: Use tuple-section}
+
+- modules:
+  - name: "Mastermind.Inference.**.*"
+    within: Mastermind.Inference
+    message: Import Mastermind.Inference instead.
