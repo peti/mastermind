@@ -3,7 +3,7 @@ module Main ( main ) where
 import Control.Monad
 import Control.Monad.State.Strict (evalState, runState)
 import Data.Bifunctor (first)
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe)
 import Mastermind.Inference
 import Mastermind.Terminal
 import Mastermind.Types
@@ -79,35 +79,31 @@ runGame options = do
       printf "I picked %d digits out of %s without repetition.\n" arity alphabet
       void (playRounds cfg (autoMode options) (\_ _ _ _ -> readLineGuess) printRound [] initialKnowledge)
 
-playRounds :: Config -> AutoMode -> (Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
+playRounds :: Config -> AutoMode
+           -> (Guess -> (PositionGrid -> Maybe PositionGrid) -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess))
            -> (ScoredRound -> Maybe (PegSet, History) -> IO ()) -> [ScoredRound]
            -> Knowledge -> IO ([ScoredRound], Knowledge)
 playRounds cfg mode prompt report scored knowledge =
   case unambiguous (solutions knowledge) of
     Just _ -> pure (scored, knowledge)
     Nothing -> do
-      let colors = knownColors (phase knowledge)
-          automated = mode == AutoAll || (mode == AutoColors && isNothing colors)
-          requiredColors = case phase knowledge of
-            DiscoverColors partial -> present partial
-            ResolvePositions pegs -> pegs
+      let colorsKnown = length (confirmedColors knowledge) == arity
+          automated = mode == AutoAll || (mode == AutoColors && not colorsKnown)
           suggestion = evalState makeGuess knowledge
       guess <- if automated then pure (Just suggestion)
-                            else prompt suggestion requiredColors scored (solutions knowledge)
+                            else prompt suggestion (previewPositions knowledge) scored (solutions knowledge)
       case guess of
         Nothing -> pure (scored, knowledge)
         Just submitted -> do
           let entry = (submitted, match cfg submitted)
               (grid, updated) = runState (newRound entry) knowledge
               snapshot = (entry, grid)
-              discovered = if isNothing colors
-                           then fmap (\pegs -> (pegs, history updated)) (knownColors (phase updated))
+              found = confirmedColors updated
+              discovered = if not colorsKnown && length found == arity
+                           then Just (found, history updated)
                            else Nothing
           report snapshot discovered
           playRounds cfg mode prompt report (snapshot : scored) updated
-  where
-    knownColors (DiscoverColors _) = Nothing
-    knownColors (ResolvePositions pegs) = Just pegs
 
 readLineGuess :: IO (Maybe Guess)
 readLineGuess = do

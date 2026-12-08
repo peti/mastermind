@@ -7,7 +7,6 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
-import Mastermind.Inference (compatible, refinePositions)
 import Mastermind.Types
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
@@ -77,11 +76,11 @@ terminalConfig = Vty.defaultConfig
   }
 
 -- Snapshots are supplied newest first and displayed oldest first.
-readGuess :: Terminal -> Bool -> Guess -> PegSet -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
-readGuess (Terminal terminal selectedView) showHints suggestion requiredColors scored grid = edit initialDigits initialCursor "" 0
+readGuess :: Terminal -> Bool -> Guess -> (PositionGrid -> Maybe PositionGrid)
+          -> [ScoredRound] -> PositionGrid -> IO (Maybe Guess)
+readGuess (Terminal terminal selectedView) showHints suggestion refine scored grid = edit initialDigits initialCursor "" 0
   where
     knownColors = nub (concat grid)
-    rounds = map fst scored
     initialDigits = map initialDigit grid
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
     initialDigit [peg] = peg
@@ -91,7 +90,7 @@ readGuess (Terminal terminal selectedView) showHints suggestion requiredColors s
       view <- readIORef selectedView
       (width, height) <- Vty.displayBounds (Vty.outputIface terminal)
       let assumed = assumePlacements digits grid
-          inferred = refinePositions requiredColors rounds assumed
+          inferred = refine assumed
           preview = fromMaybe assumed inferred
           margin = 1
           title = "Mastermind"

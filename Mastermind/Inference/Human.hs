@@ -1,4 +1,4 @@
-module Mastermind.Inference.Human where
+module Mastermind.Inference.Human (module Mastermind.Inference.Human, unambiguous, compatible) where
 
 import Control.Monad.State.Strict (State, get, put)
 import Data.List
@@ -28,13 +28,13 @@ type InferenceEngine = State Knowledge
 initialKnowledge :: Knowledge
 initialKnowledge = Knowledge [] (replicate arity alphabet) (DiscoverColors (ColorKnowledge [] [] []))
 
-unambiguous :: PositionGrid -> Maybe Config
-unambiguous grid = do
-  pegs <- traverse onlyPeg grid
-  either (const Nothing) Just (toConfig' pegs)
-  where
-    onlyPeg [peg] = Just peg
-    onlyPeg _     = Nothing
+confirmedColors :: Knowledge -> PegSet
+confirmedColors knowledge = case phase knowledge of
+  DiscoverColors partial -> present partial
+  ResolvePositions pegs -> pegs
+
+previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
+previewPositions knowledge = refinePositions (confirmedColors knowledge) (history knowledge)
 
 -- Consume the guess that was actually played and update both the color
 -- knowledge and the positions allowed by all scored rounds.
@@ -265,10 +265,6 @@ applyDeductions grid clues (fixed, ruledOut) =
           , all (compatible placement) fixed
           , all (leavesEnoughHits placement) clues ]
   | (pos, choices) <- zip [0..] grid ]
-
-compatible :: Placement -> Placement -> Bool
-compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
-  left == right || (leftPos /= rightPos && leftPeg /= rightPeg)
 
 -- If exactly one of 2 in slot 1 and 7 in slot 3 must hit, 7 cannot go in
 -- slot 1. It would take the slot needed by 2 and the color needed by slot 3,

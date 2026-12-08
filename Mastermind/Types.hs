@@ -60,3 +60,15 @@ match cfg x = Score hits colors
 type Matcher = Guess -> Score
 type Placement = (Int, Peg)
 type PositionGrid = [PegSet]
+
+unambiguous :: PositionGrid -> Maybe Config
+unambiguous grid = do
+  pegs <- traverse onlyPeg grid
+  either (const Nothing) Just (toConfig' pegs)
+  where
+    onlyPeg [peg] = Just peg
+    onlyPeg _     = Nothing
+
+compatible :: Placement -> Placement -> Bool
+compatible left@(leftPos, leftPeg) right@(rightPos, rightPeg) =
+  left == right || (leftPos /= rightPos && leftPeg /= rightPeg)
