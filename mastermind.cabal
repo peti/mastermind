@@ -1,0 +1,38 @@
+cabal-version:   3.0
+name:            mastermind
+version:         1.0.0
+synopsis:        An implementation of Mastermind in Haskell
+homepage:        https://github.com/peti/mastermind
+license:         BSD-3-Clause
+license-file:    LICENSE
+author:          Peter Simons
+maintainer:      simons@cryp.to
+category:        Game
+build-type:      Simple
+extra-doc-files: README.md
+tested-with:     GHC ==9.12.3 || ==9.12.4 || ==9.14.2
+description:     A simple implementation of the game Mastermind.
+
+source-repository head
+  type:     git
+  location: https://github.com/peti/mastermind.git
+
+executable mastermind
+  main-is:          master-mind.hs
+  other-modules:
+    Mastermind.Inference
+    Mastermind.Terminal
+    Mastermind.Types
+
+  build-depends:
+    , base           >=4   && <5
+    , combinatorial
+    , mtl
+    , random
+    , terminfo
+    , vty            >=6.6
+    , vty-unix       >=0.4
+
+  hs-source-dirs:   .
+  default-language: Haskell2010
+  ghc-options:      -rtsopts -threaded -with-rtsopts=-N
