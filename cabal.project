@@ -3,6 +3,8 @@
 packages:
   mastermind.cabal
 
+optimization: 2
+
 package mastermind
   ghc-options:  -Wall -Wcompat -Wincomplete-uni-patterns
                 -Wincomplete-record-updates
