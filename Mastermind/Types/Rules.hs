@@ -21,9 +21,7 @@ alphabet :: Rules -> Alphabet
 alphabet (Rules _ pegs) = pegs
 
 makeRules :: Arity -> Alphabet -> Either String Rules
-makeRules n chars = makeAlphabet chars >>= withArity
-  where
-    withArity pegs
-      | n < 1 = Left "The number of positions must be positive."
-      | n > length pegs = Left "The number of positions cannot exceed the number of pegs in the alphabet."
-      | otherwise = Right (Rules n pegs)
+makeRules n pegs
+  | n < 1 = Left "The number of positions must be positive."
+  | n > alphabetSize pegs = Left "The number of positions cannot exceed the number of pegs in the alphabet."
+  | otherwise = Right (Rules n pegs)

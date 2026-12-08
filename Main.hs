@@ -18,7 +18,7 @@ data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
 data Options = Options
-  { alphabetOption :: Alphabet
+  { alphabetOption :: String
   , arityOption :: Arity
   , autoMode :: AutoMode
   , inferenceView :: Engine
@@ -33,7 +33,7 @@ parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
       options <- foldl (flip ($)) defaults <$> sequence updates
-      rules <- first (++ "\n") (makeRules (arityOption options) (alphabetOption options))
+      rules <- first (++ "\n") (makeAlphabet (alphabetOption options) >>= makeRules (arityOption options))
       secret <- parseSecret rules operands
       pure (rules, options { secretCode = secret })
     (_, _, errors) -> Left (concat errors)
@@ -53,7 +53,7 @@ parseOptions args = first (++ helpText) $
                                       (parseConfig rules code)
     parseSecret _ _ = Left "Expected at most one secret code.\n"
 
-defaultAlphabet :: Alphabet
+defaultAlphabet :: String
 defaultAlphabet = "0123456789"
 
 defaultArity :: Arity
@@ -121,7 +121,7 @@ runGame rules options = do
   case terminalResult of
     Just scored -> forM_ (reverse scored) (putStrLn . formatRound rules engine)
     Nothing -> do
-      printf "I picked %d pegs from %s without repetition.\n" (arity rules) (alphabet rules)
+      printf "I picked %d pegs from %s without repetition.\n" (arity rules) (showAlphabet (alphabet rules))
       void (play (\_ _ -> readLineGuess rules) (printRound rules engine))
 
 playRounds :: Rules -> Config -> Engine -> AutoMode

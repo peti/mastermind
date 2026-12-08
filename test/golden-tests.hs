@@ -35,8 +35,8 @@ suites =
   , suite 5 "0123456789" 31  -- 976 of 30240 codes
   ]
 
-suite :: Arity -> Alphabet -> Int -> Suite
-suite n pegs = Suite (either error id (makeRules n pegs))
+suite :: Arity -> String -> Int -> Suite
+suite n pegs = Suite (either error id (makeAlphabet pegs >>= makeRules n))
 
 -- Give up on games that run this long instead of looping forever.
 maxRounds :: Int
@@ -53,7 +53,7 @@ main = do
     exitFailure
 
 goldenFile :: Rules -> FilePath
-goldenFile rules = "test/golden/" ++ alphabet rules ++ "-" ++ show (arity rules) ++ ".txt"
+goldenFile rules = "test/golden/" ++ showAlphabet (alphabet rules) ++ "-" ++ show (arity rules) ++ ".txt"
 
 runSuite :: Bool -> Suite -> IO Bool
 runSuite accept (Suite rules step) = do

@@ -58,7 +58,7 @@ confirmedColors :: Knowledge -> PegSet
 confirmedColors knowledge = case candidates knowledge of
   [] -> []
   cfg:rest
-    | arity rules == length (alphabet rules) -> sort (fromConfig cfg)
+    | arity rules == alphabetSize (alphabet rules) -> sort (fromConfig cfg)
     | otherwise -> sort (foldl' intersect (fromConfig cfg) (map fromConfig rest))
   where
     rules = gameRules knowledge

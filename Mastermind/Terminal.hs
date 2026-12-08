@@ -41,7 +41,7 @@ gridColumn :: Rules -> Int
 gridColumn rules = max 18 (guessWidth + scoreWidth + 2)
   where
     positions = arity rules
-    guessWidth = positions * maximum (1 : map (displayWidth . pure) (alphabet rules))
+    guessWidth = positions * maximum (1 : map (displayWidth . pure) (showAlphabet (alphabet rules)))
     scoreWidth = displayWidth (printf "    %d / %d" positions positions)
 
 displayWidth :: String -> Int
