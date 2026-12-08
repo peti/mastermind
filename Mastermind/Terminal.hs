@@ -93,7 +93,11 @@ readGuess (Terminal terminal selectedView) showHints suggestion requiredColors s
       let assumed = assumePlacements digits grid
           inferred = refinePositions requiredColors rounds assumed
           preview = fromMaybe assumed inferred
-          capacity = max 0 (height - 3)
+          margin = 1
+          title = "Mastermind"
+          titleIndent = max 0 ((width - length title) `div` 2 - margin)
+          titleRows = if height >= margin + 3 then [replicate titleIndent ' ' ++ title, ""] else []
+          capacity = max 0 (height - margin - length titleRows - 3)
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
@@ -103,17 +107,18 @@ readGuess (Terminal terminal selectedView) showHints suggestion requiredColors s
             | not (null message) = message
             | showHints && isNothing inferred = "These tentative placements conflict with the scored history."
             | otherwise          = ""
-          rows = historyRows ++
-                 [ formatGridRow view ("guess> " ++ digits) preview
+          beforeDraft = titleRows ++ historyRows
+          rows = beforeDraft ++
+                 [ formatGridRow view digits preview
                  , status
                  ]
           moveCursor target = edit digits target "" page
           clearToward move =
             let target = if digits !! cursor == '_' then move cursor else cursor
             in edit (replace target '_' digits) target "" page
-          cursorRow = length historyRows
-          cursorColumn = length "guess> " + cursor
-          picture = Vty.picForImage (Vty.vertCat (map renderRow rows))
+          cursorRow = margin + length beforeDraft
+          cursorColumn = margin + cursor
+          picture = Vty.picForImage (Vty.translate margin margin (Vty.vertCat (map renderRow rows)))
           visibleCursor
             | cursorColumn < width && cursorRow < height = Vty.AbsoluteCursor cursorColumn cursorRow
             | otherwise = Vty.NoCursor
