@@ -1,17 +1,15 @@
--- Import qualified: filter and toList are generic names.
+-- Import qualified: toList is a generic name.
 module Mastermind.Types.ConfigSet
   ( ConfigSet
   , configSpace
   , size
   , index
   , toList
-  , filter
+  , filterPositions
   , filterMatching
   , pegsByPosition
   , commonPegs
   ) where
-
-import Prelude hiding (filter)
 
 import Control.Monad (forM_, when)
 import Control.Monad.ST (ST, runST)
@@ -77,11 +75,29 @@ index (ConfigSet width count bytes) i
 toList :: ConfigSet -> [Config]
 toList set = map (index set) [0 .. size set - 1]
 
-filter :: (Config -> Bool) -> ConfigSet -> ConfigSet
-filter keep set = select (keep . index set) set
+-- Keep the configurations whose peg in every position is one of the pegs
+-- listed for that position. A list of the wrong length matches nothing. A
+-- table marks the allowed bytes of every position, so the test costs one
+-- lookup per byte.
+filterPositions :: [[Peg]] -> ConfigSet -> ConfigSet
+filterPositions cells set@(ConfigSet width _ bytes)
+  | length cells /= width = select (const False) set
+  | otherwise = select allowed set
+  where
+    table :: UArray Int Bool
+    table = runSTUArray $ do
+      marks <- newArray (0, width * 256 - 1) False
+      forM_ (zip [0 ..] cells) $ \(j, pegs) ->
+        forM_ pegs $ \peg -> writeArray marks (j * 256 + fromIntegral (fromPeg peg)) True
+      pure marks
+    allowed i = go 0
+      where
+        base = i * width
+        go j = j == width
+          || (unsafeAt table (j * 256 + fromIntegral (unsafeAt bytes (base + j))) && go (j + 1))
 
--- Same as filter (\cfg -> match cfg guess == score), but compares the bytes
--- directly instead of building a Config for every candidate. A table maps
+-- Keep the configurations c with match c guess == score, comparing the
+-- bytes directly instead of building a Config for every candidate. A table maps
 -- every byte to its position in the guess, or to -1 if the guess lacks it,
 -- so one lookup per byte decides both the hit and the color.
 filterMatching :: Round -> ConfigSet -> ConfigSet

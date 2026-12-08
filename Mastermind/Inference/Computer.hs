@@ -63,10 +63,7 @@ previewPositions knowledge grid
     survivors = matchingCandidates knowledge grid
 
 matchingCandidates :: Knowledge -> PositionGrid -> ConfigSet
-matchingCandidates knowledge grid = ConfigSet.filter fits (candidates knowledge)
-  where
-    cells = map PegSet.toList grid
-    fits cfg = length cells == arity (gameRules knowledge) && and (zipWith elem (fromConfig cfg) cells)
+matchingCandidates knowledge grid = ConfigSet.filterPositions (map PegSet.toList grid) (candidates knowledge)
 
 -- Every candidate already matches all earlier rounds. Apply only the new clue.
 newRound :: Round -> InferenceEngine PositionGrid
