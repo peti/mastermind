@@ -2,10 +2,12 @@ module Main ( main ) where
 
 import Control.Monad
 import Control.Monad.State.Strict (evalState, runState)
-import Data.Maybe (isNothing)
+import Data.Bifunctor (first)
+import Data.Maybe (fromMaybe, isNothing)
 import Mastermind.Inference
 import Mastermind.Terminal
 import Mastermind.Types
+import System.Console.GetOpt (ArgDescr(..), ArgOrder(Permute), OptDescr(..), getOpt, usageInfo)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.IO
@@ -14,25 +16,46 @@ import Text.Printf
 data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
-data Options = Options { autoMode :: AutoMode, showHints :: Bool }
+data Options = Options { autoMode :: AutoMode, showHints :: Bool, showHelp :: Bool }
 
 parseOptions :: [String] -> Either String Options
-parseOptions = foldM parse (Options AutoNone False)
+parseOptions args = first (++ helpText) $
+  case getOpt Permute optionDescriptors args of
+    (updates, [], []) -> foldl (flip ($)) (Options AutoNone False False) <$> sequence updates
+    (_, operands, errors) -> Left (concat errors ++ concatMap unexpected operands)
   where
-    parse options arg = case arg of
-      "--auto"        -> Right options { autoMode = AutoAll }
-      "--auto=all"    -> Right options { autoMode = AutoAll }
-      "--auto=colors" -> Right options { autoMode = AutoColors }
-      "--auto=none"   -> Right options { autoMode = AutoNone }
-      "--manual"      -> Right options { autoMode = AutoNone }
-      "--hints"       -> Right options { showHints = True }
-      "--hints=yes"   -> Right options { showHints = True }
-      "--hints=no"    -> Right options { showHints = False }
-      _ -> Left ("Invalid option " ++ show arg ++ "\nUsage: master-mind [--auto[=none|colors|all] | --manual] [--hints[=yes|no]]")
+    unexpected operand = "Unexpected argument " ++ show operand ++ "\n"
+
+helpText :: String
+helpText = usageInfo "Usage: master-mind [OPTIONS]" optionDescriptors
+
+optionDescriptors :: [OptDescr (Either String (Options -> Options))]
+optionDescriptors =
+  [ Option [] ["auto"] (OptArg parseAuto "none|colors|all") "Set automation (bare --auto means all)"
+  , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
+  , Option [] ["hints"] (OptArg parseHints "yes|no") "Show advisory hints (default: no)"
+  , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
+  ]
+  where
+    setAuto mode options = options { autoMode = mode }
+    setHints enabled options = options { showHints = enabled }
+    parseAuto value = case fromMaybe "all" value of
+      "none"   -> Right (setAuto AutoNone)
+      "colors" -> Right (setAuto AutoColors)
+      "all"    -> Right (setAuto AutoAll)
+      invalid  -> Left ("Invalid value for --auto: " ++ show invalid ++ "\n")
+    parseHints value = case fromMaybe "yes" value of
+      "yes"   -> Right (setHints True)
+      "no"    -> Right (setHints False)
+      invalid -> Left ("Invalid value for --hints: " ++ show invalid ++ "\n")
 
 main :: IO ()
 main = do
   options <- getArgs >>= either die pure . parseOptions
+  if showHelp options then putStr helpText else runGame options
+
+runGame :: Options -> IO ()
+runGame options = do
   cfg <- genConfig
   let session prompt = playRounds cfg (autoMode options) prompt (\_ _ -> pure ()) [] initialKnowledge
   terminalResult <- if autoMode options == AutoAll
