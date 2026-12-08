@@ -153,21 +153,27 @@ commonPegs (ConfigSet width count bytes)
 -- Keep the configurations whose position satisfies the predicate. Mark them
 -- first so that the result array gets exactly the right size.
 select :: (Int -> Bool) -> ConfigSet -> ConfigSet
-select keep (ConfigSet width count bytes) = runST $ do
-  marks <- newArray (0, max 0 (count - 1)) False :: ST s (STUArray s Int Bool)
-  let mark i survivors
-        | i == count = pure survivors
-        | keep i = unsafeWrite marks i True >> mark (i + 1) (survivors + 1)
-        | otherwise = mark (i + 1) survivors
-  survivors <- mark 0 0
-  out <- newBytes (width * survivors)
-  let copy i n = when (n < survivors) $ do
-        kept <- unsafeRead marks i
-        if not kept then copy (i + 1) n else do
-          forM_ [0 .. width - 1] $ \j -> unsafeWrite out (n * width + j) (unsafeAt bytes (i * width + j))
-          copy (i + 1) (n + 1)
-  copy 0 0
-  ConfigSet width survivors <$> unsafeFreeze out
+select keep (ConfigSet width count bytes) = runST build
+  where
+    -- Bind s so that the local loops can name the state thread.
+    build :: forall s. ST s ConfigSet
+    build = do
+      marks <- newArray (0, max 0 (count - 1)) False :: ST s (STUArray s Int Bool)
+      let mark :: Int -> Int -> ST s Int
+          mark i survivors
+            | i == count = pure survivors
+            | keep i = unsafeWrite marks i True >> mark (i + 1) (survivors + 1)
+            | otherwise = mark (i + 1) survivors
+      survivors <- mark 0 0
+      out <- newBytes (width * survivors)
+      let copy :: Int -> Int -> ST s ()
+          copy i n = when (n < survivors) $ do
+            kept <- unsafeRead marks i
+            if not kept then copy (i + 1) n else do
+              forM_ [0 .. width - 1] $ \j -> unsafeWrite out (n * width + j) (unsafeAt bytes (i * width + j))
+              copy (i + 1) (n + 1)
+      copy 0 0
+      ConfigSet width survivors <$> unsafeFreeze out
 
 newBytes :: Int -> ST s (STUArray s Int Word8)
 newBytes n = newArray_ (0, n - 1)
