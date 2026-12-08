@@ -1,0 +1,17 @@
+secret 0
+  0  1/1  0  colors 0
+  solved in 1 rounds
+secret 1
+  0  0/0  123  colors -
+  1  1/1  1  colors 1
+  solved in 2 rounds
+secret 2
+  0  0/0  123  colors -
+  1  0/0  23  colors -
+  2  1/1  2  colors 2
+  solved in 3 rounds
+secret 3
+  0  0/0  123  colors -
+  1  0/0  23  colors -
+  2  0/0  3  colors 3
+  solved in 3 rounds

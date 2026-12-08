@@ -1,0 +1,117 @@
+secret 012
+  012  3/3  0 1 2  colors 012
+  solved in 1 rounds
+secret 013
+  012  2/2  03 13 23  colors -
+  123  1/2  0 1 3  colors -
+  solved in 2 rounds
+secret 021
+  012  1/3  012 012 012  colors 012
+  021  3/3  0 2 1  colors 012
+  solved in 2 rounds
+secret 023
+  012  1/2  0123 0123 0123  colors -
+  123  2/2  0 2 3  colors -
+  solved in 2 rounds
+secret 031
+  012  1/2  0123 0123 0123  colors -
+  123  0/2  023 013 012  colors -
+  230  1/2  023 013 012  colors -
+  301  1/3  03 13 01  colors 013
+  031  3/3  0 3 1  colors 013
+  solved in 5 rounds
+secret 032
+  012  2/2  03 13 23  colors -
+  123  0/2  03 13 2  colors -
+  230  1/3  0 3 2  colors 023
+  solved in 3 rounds
+secret 102
+  012  1/3  012 012 012  colors 012
+  021  0/3  12 01 02  colors 012
+  102  3/3  1 0 2  colors 012
+  solved in 3 rounds
+secret 103
+  012  0/2  123 023 013  colors -
+  123  2/2  1 02 03  colors -
+  230  0/2  1 0 3  colors -
+  solved in 3 rounds
+secret 120
+  012  0/3  12 02 01  colors 012
+  120  3/3  1 2 0  colors 012
+  solved in 2 rounds
+secret 123
+  012  0/2  123 023 013  colors -
+  123  3/3  1 2 3  colors 123
+  solved in 2 rounds
+secret 130
+  012  0/2  123 023 013  colors -
+  123  1/2  123 023 013  colors -
+  230  2/2  1 3 0  colors -
+  solved in 3 rounds
+secret 132
+  012  1/2  0123 0123 0123  colors -
+  123  1/3  12 13 23  colors 123
+  132  3/3  1 3 2  colors 123
+  solved in 3 rounds
+secret 201
+  012  0/3  12 02 01  colors 012
+  120  0/3  2 0 1  colors 012
+  solved in 2 rounds
+secret 203
+  012  0/2  123 023 013  colors -
+  123  1/2  123 023 013  colors -
+  230  1/3  23 02 03  colors 023
+  203  3/3  2 0 3  colors 023
+  solved in 4 rounds
+secret 210
+  012  1/3  012 012 012  colors 012
+  021  0/3  12 01 02  colors 012
+  102  0/3  2 1 0  colors 012
+  solved in 3 rounds
+secret 213
+  012  1/2  0123 0123 0123  colors -
+  123  1/3  12 13 23  colors 123
+  132  0/3  2 1 3  colors 123
+  solved in 3 rounds
+secret 230
+  012  0/2  123 023 013  colors -
+  123  0/2  23 03 01  colors -
+  230  3/3  2 3 0  colors 023
+  solved in 3 rounds
+secret 231
+  012  0/2  123 023 013  colors -
+  123  0/3  2 3 1  colors 123
+  solved in 2 rounds
+secret 301
+  012  0/2  123 023 013  colors -
+  123  0/2  23 03 01  colors -
+  230  0/2  3 0 1  colors -
+  solved in 3 rounds
+secret 302
+  012  1/2  0123 0123 0123  colors -
+  123  0/2  023 013 012  colors -
+  230  0/3  3 0 2  colors 023
+  solved in 3 rounds
+secret 310
+  012  1/2  0123 0123 0123  colors -
+  123  0/2  023 013 012  colors -
+  230  1/2  023 013 012  colors -
+  301  1/3  03 13 01  colors 013
+  031  0/3  3 1 0  colors 013
+  solved in 5 rounds
+secret 312
+  012  2/2  03 13 23  colors -
+  123  0/3  3 1 2  colors 123
+  solved in 2 rounds
+secret 320
+  012  0/2  123 023 013  colors -
+  123  1/2  123 023 013  colors -
+  230  1/3  23 02 03  colors 023
+  203  0/3  3 2 0  colors 023
+  solved in 4 rounds
+secret 321
+  012  0/2  123 023 013  colors -
+  123  1/3  123 23 13  colors 123
+  231  1/3  123 23 13  colors 123
+  321  3/3  3 2 1  colors 123
+  solved in 4 rounds

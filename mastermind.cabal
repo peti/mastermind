@@ -1,17 +1,18 @@
-cabal-version:   3.0
-name:            mastermind
-version:         1.0.0
-synopsis:        An implementation of Mastermind in Haskell
-homepage:        https://github.com/peti/mastermind
-license:         BSD-3-Clause
-license-file:    LICENSE
-author:          Peter Simons
-maintainer:      simons@cryp.to
-category:        Game
-build-type:      Simple
-extra-doc-files: README.md
-tested-with:     GHC ==9.12.3 || ==9.12.4 || ==9.14.2
-description:     A simple implementation of the game Mastermind.
+cabal-version:      3.0
+name:               mastermind
+version:            1.0.0
+synopsis:           An implementation of Mastermind in Haskell
+homepage:           https://github.com/peti/mastermind
+license:            BSD-3-Clause
+license-file:       LICENSE
+author:             Peter Simons
+maintainer:         simons@cryp.to
+category:           Game
+build-type:         Simple
+extra-doc-files:    README.md
+extra-source-files: test/golden/*.txt
+tested-with:        GHC ==9.12.3 || ==9.12.4 || ==9.14.2
+description:        A simple implementation of the game Mastermind.
 
 source-repository head
   type:     git
@@ -38,3 +39,22 @@ executable mastermind
   hs-source-dirs:   .
   default-language: Haskell2010
   ghc-options:      -rtsopts -threaded -with-rtsopts=-N
+
+test-suite golden
+  type:             exitcode-stdio-1.0
+  main-is:          golden-tests.hs
+  other-modules:
+    Mastermind.Inference
+    Mastermind.Inference.Computer
+    Mastermind.Inference.Human
+    Mastermind.Types
+
+  build-depends:
+    , base           >=4 && <5
+    , combinatorial
+    , mtl
+    , random
+
+  hs-source-dirs:   test .
+  default-language: Haskell2010
+  ghc-options:      -rtsopts
