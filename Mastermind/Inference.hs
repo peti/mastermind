@@ -61,5 +61,5 @@ makeGuess Human      (Knowledge human _) = pure (evalState Human.makeGuess human
 makeGuess Exhaustive (Knowledge _ exact) = Computer.makeGuess exact
 
 completeGuess :: Engine -> Knowledge -> PositionGrid -> IO (Maybe Guess)
-completeGuess Human      _                   = Human.completeGuess
+completeGuess Human      (Knowledge human _) = Human.completeGuess human
 completeGuess Exhaustive (Knowledge _ exact) = Computer.completeGuess exact

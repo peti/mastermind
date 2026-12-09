@@ -20,19 +20,19 @@ The engine keeps three kinds of knowledge:
   where a placement is one peg in one slot, such as 4 in slot 1. Every
   scored guess is a clue: as many of its placements are correct as it has
   pegs in place. The engine shrinks clues as it learns, and derives new
-  ones ([`HitClue`](Mastermind/Inference/Human.hs#L290-L296)).
+  ones ([`HitClue`](Mastermind/Inference/Human.hs#L296-L302)).
 
 After every round, [`newRound`](Mastermind/Inference/Human.hs#L64-L74)
 updates the colors. Then [`settle`](Mastermind/Inference/Human.hs#L84-L96)
 alternates between inferring the grid
-([`refinePositions`](Mastermind/Inference/Human.hs#L328-L357)) and learning
+([`refinePositions`](Mastermind/Inference/Human.hs#L334-L363)) and learning
 colors from the grid
 ([`learnFromGrid`](Mastermind/Inference/Human.hs#L98-L109)) until neither
 changes. This way, conclusions build on each other: an absent color leaves
 the grid, and a narrower grid can reveal more colors.
 
 The engine also picks guesses
-([`makeGuess`](Mastermind/Inference/Human.hs#L144-L153)). That draws no
+([`makeGuess`](Mastermind/Inference/Human.hs#L149-L164)). That draws no
 conclusions and is not covered here.
 
 ## Reading the examples
@@ -60,27 +60,27 @@ disappears from the grid.
 
 | Conclusion | In short | Drawn by |
 |---|---|---|
-| [Swap gain and swap loss](#swap-gain-and-swap-loss) | Two guesses differ in one peg, and their color counts by one: the peg that adds the color is present, the other is absent. | [`learnColors`](Mastermind/Inference/Human.hs#L158-L172) |
-| [Swap tie](#swap-tie) | Two guesses differ in one peg and have equal color counts: both pegs are present or both are absent. | [`learnColors`](Mastermind/Inference/Human.hs#L158-L172) |
-| [Tie resolution](#tie-resolution) | One peg of a tie is known: the other has the same status. | [`propagateTie`](Mastermind/Inference/Human.hs#L208-L215) |
-| [Spent count](#spent-count) | Present pegs supply the whole color count of a guess: its unknown pegs are absent. | [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200) |
-| [Full count](#full-count) | A guess needs all of its unknown pegs: they are present. | [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200) |
+| [Swap gain and swap loss](#swap-gain-and-swap-loss) | Two guesses differ in one peg, and their color counts by one: the peg that adds the color is present, the other is absent. | [`learnColors`](Mastermind/Inference/Human.hs#L169-L183) |
+| [Swap tie](#swap-tie) | Two guesses differ in one peg and have equal color counts: both pegs are present or both are absent. | [`learnColors`](Mastermind/Inference/Human.hs#L169-L183) |
+| [Tie resolution](#tie-resolution) | One peg of a tie is known: the other has the same status. | [`propagateTie`](Mastermind/Inference/Human.hs#L219-L226) |
+| [Spent count](#spent-count) | Present pegs supply the whole color count of a guess: its unknown pegs are absent. | [`learnFromCount`](Mastermind/Inference/Human.hs#L202-L211) |
+| [Full count](#full-count) | A guess needs all of its unknown pegs: they are present. | [`learnFromCount`](Mastermind/Inference/Human.hs#L202-L211) |
 | [Full palette](#full-palette) | All colors of the code are known: every other peg is absent. | [`settle`](Mastermind/Inference/Human.hs#L84-L96) |
 | [Unplaceable color](#unplaceable-color) | No slot allows a peg: it is absent. | [`learnFromGrid`](Mastermind/Inference/Human.hs#L98-L109) |
 | [Indispensable color](#indispensable-color) | The slots cannot all be filled without a peg: it is present. | [`learnFromGrid`](Mastermind/Inference/Human.hs#L98-L109) |
 | [Struck color](#struck-color) | An absent peg leaves every slot. | [`settle`](Mastermind/Inference/Human.hs#L84-L96) |
-| [In place or absent](#in-place-or-absent) | A guess has no misplaced pegs: each of its pegs leaves every other slot. | [`refinePositions`](Mastermind/Inference/Human.hs#L331-L339) |
-| [Residual clue](#residual-clue) | A clue drops ruled-out and confirmed placements, leaving an exact count over the rest. | [`reduceClue`](Mastermind/Inference/Human.hs#L298-L318) |
-| [Spent clue](#spent-clue) | A clue has no hits left: its placements are ruled out. | [`spentPlacements`](Mastermind/Inference/Human.hs#L406-L411) |
-| [Full clue](#full-clue) | A clue needs a hit from every placement it has left: all of them are confirmed. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L383-L390) |
-| [Starved placement](#starved-placement) | A placement would leave a clue short of hits: it is ruled out. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L383-L390) |
-| [Split count](#split-count) | Two clues share placements and the bounds on the shared hits agree: exact counts for the shared part and for each clue's own. | [`compareClues`](Mastermind/Inference/Human.hs#L443-L469) |
-| [Exclusive swap](#exclusive-swap) | Two clues with equal counts differ in two placements that exclude each other: neither is a hit. | [`compareClues`](Mastermind/Inference/Human.hs#L464-L469) |
-| [Naked single](#naked-single) | A slot has one peg left: that peg leaves every other slot. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L372) |
-| [Hidden single](#hidden-single) | A present peg has one slot left: it goes there. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L372) |
-| [Naked pair](#naked-pair) | Two slots allow only the same two pegs: these pegs leave every other slot. | [`pairEliminations`](Mastermind/Inference/Human.hs#L392-L404) |
-| [Hidden pair](#hidden-pair) | Two present pegs can only go in the same two slots: every other peg leaves these slots. | [`pairEliminations`](Mastermind/Inference/Human.hs#L392-L404) |
-| [Contradiction](#contradiction) | No code fits the grid and the clues. | [`refinePositions`](Mastermind/Inference/Human.hs#L345-L356) |
+| [In place or absent](#in-place-or-absent) | A guess has no misplaced pegs: each of its pegs leaves every other slot. | [`refinePositions`](Mastermind/Inference/Human.hs#L337-L345) |
+| [Residual clue](#residual-clue) | A clue drops ruled-out and confirmed placements, leaving an exact count over the rest. | [`reduceClue`](Mastermind/Inference/Human.hs#L304-L324) |
+| [Spent clue](#spent-clue) | A clue has no hits left: its placements are ruled out. | [`spentPlacements`](Mastermind/Inference/Human.hs#L412-L417) |
+| [Full clue](#full-clue) | A clue needs a hit from every placement it has left: all of them are confirmed. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L389-L396) |
+| [Starved placement](#starved-placement) | A placement would leave a clue short of hits: it is ruled out. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L389-L396) |
+| [Split count](#split-count) | Two clues share placements and the bounds on the shared hits agree: exact counts for the shared part and for each clue's own. | [`compareClues`](Mastermind/Inference/Human.hs#L449-L475) |
+| [Exclusive swap](#exclusive-swap) | Two clues with equal counts differ in two placements that exclude each other: neither is a hit. | [`compareClues`](Mastermind/Inference/Human.hs#L470-L475) |
+| [Naked single](#naked-single) | A slot has one peg left: that peg leaves every other slot. | [`collectDeductions`](Mastermind/Inference/Human.hs#L365-L378) |
+| [Hidden single](#hidden-single) | A present peg has one slot left: it goes there. | [`collectDeductions`](Mastermind/Inference/Human.hs#L365-L378) |
+| [Naked pair](#naked-pair) | Two slots allow only the same two pegs: these pegs leave every other slot. | [`pairEliminations`](Mastermind/Inference/Human.hs#L398-L410) |
+| [Hidden pair](#hidden-pair) | Two present pegs can only go in the same two slots: every other peg leaves these slots. | [`pairEliminations`](Mastermind/Inference/Human.hs#L398-L410) |
+| [Contradiction](#contradiction) | No code fits the grid and the clues. | [`refinePositions`](Mastermind/Inference/Human.hs#L351-L362) |
 | [Determined code](#determined-code) | Every slot has one peg left: the code is known. | [`unambiguous`](Mastermind/Types.hs#L32-L38) |
 
 The names of the singles and pairs are the ones Sudoku players use for the
@@ -99,7 +99,7 @@ peg it dropped is absent: a swap gain. If it has one color less, it is the
 other way round: a swap loss. Each new round is compared with every earlier
 round, not only with the previous one.
 
-Drawn by [`learnColors`](Mastermind/Inference/Human.hs#L158-L172).
+Drawn by [`learnColors`](Mastermind/Inference/Human.hs#L169-L183).
 
 Example, secret 47591:
 
@@ -117,7 +117,7 @@ If two such guesses have the same color count, the dropped peg and the new
 one share their status: both are present or both are absent. The engine
 records the pair as a tie.
 
-Drawn by [`learnColors`](Mastermind/Inference/Human.hs#L158-L172).
+Drawn by [`learnColors`](Mastermind/Inference/Human.hs#L169-L183).
 
 Example, secret 50678:
 
@@ -132,8 +132,8 @@ Both pegs are present here, but the engine cannot tell yet.
 
 Once one peg of a tie is known, the other one has the same status.
 
-Drawn by [`propagateTie`](Mastermind/Inference/Human.hs#L208-L215), which
-[`refineColors`](Mastermind/Inference/Human.hs#L174-L183) applies to every
+Drawn by [`propagateTie`](Mastermind/Inference/Human.hs#L219-L226), which
+[`refineColors`](Mastermind/Inference/Human.hs#L185-L194) applies to every
 tie.
 
 Example, secret 97163:
@@ -154,8 +154,8 @@ Subtract the present pegs of a guess from its color count. If nothing is
 left, the unknown pegs of the guess are absent. The simplest case is a
 guess without any colors.
 
-Drawn by [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200), which
-[`refineColors`](Mastermind/Inference/Human.hs#L174-L183) applies to every
+Drawn by [`learnFromCount`](Mastermind/Inference/Human.hs#L202-L211), which
+[`refineColors`](Mastermind/Inference/Human.hs#L185-L194) applies to every
 round until nothing changes.
 
 Example, secret 59123:
@@ -173,7 +173,7 @@ Round 3 has one color, and 5 supplies it.
 If a guess still needs as many colors as it has unknown pegs, all of them
 are present. The simplest case is a guess whose pegs are all in the code.
 
-Drawn by [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200).
+Drawn by [`learnFromCount`](Mastermind/Inference/Human.hs#L202-L211).
 
 Example, secret 60718:
 
@@ -283,7 +283,7 @@ misplaced: each one is either absent or exactly where the guess put it. So
 each of its pegs leaves every other slot. Two such rounds that put the same
 peg in different slots leave it no slot at all.
 
-Drawn by [`refinePositions`](Mastermind/Inference/Human.hs#L331-L339).
+Drawn by [`refinePositions`](Mastermind/Inference/Human.hs#L337-L345).
 
 Example, secret 06789:
 
@@ -300,7 +300,7 @@ grid no longer allows drops out. A confirmed placement drops out too, and
 takes one hit with it. What remains is an exact count over the placements
 that are still open.
 
-Drawn by [`reduceClue`](Mastermind/Inference/Human.hs#L298-L318).
+Drawn by [`reduceClue`](Mastermind/Inference/Human.hs#L304-L324).
 
 Example, secret 40312:
 
@@ -321,8 +321,8 @@ A clue without hits left rules out all of its placements. The simplest case
 is a guess without pegs in place: none of its pegs is where the guess put
 it.
 
-Drawn by [`spentPlacements`](Mastermind/Inference/Human.hs#L406-L411),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L374-L381).
+Drawn by [`spentPlacements`](Mastermind/Inference/Human.hs#L412-L417),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L380-L387).
 
 Example, secret 21453:
 
@@ -341,8 +341,8 @@ slot. This is a special case of a [starved placement](#starved-placement):
 any peg that would block one of these placements leaves the clue short of
 hits.
 
-Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L383-L390),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L374-L381).
+Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L389-L396),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L380-L387).
 
 Example, secret 21453:
 
@@ -362,8 +362,8 @@ slot blocks every placement of the clue in the same slot with another peg,
 and every placement of the same peg in another slot. If fewer placements
 than the clue needs stay unblocked, the placement is impossible.
 
-Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L383-L390),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L374-L381).
+Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L389-L396),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L380-L387).
 
 Example, secret 21034:
 
@@ -386,8 +386,8 @@ exact counts: one for the shared placements and one for its own. The engine
 compares every pair of clues, including derived ones, until no new clue
 appears, and every rule that works on clues also uses the derived ones.
 
-Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L443-L469), called
-by [`expandClues`](Mastermind/Inference/Human.hs#L413-L441).
+Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L449-L475), called
+by [`expandClues`](Mastermind/Inference/Human.hs#L419-L447).
 
 Example, secret 12435:
 
@@ -414,7 +414,7 @@ placements exclude each other: they put different pegs in the same slot, or
 the same peg in different slots. Because the counts are equal, either both
 placements are hits or neither is. They cannot both be, so neither is.
 
-Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L464-L469).
+Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L470-L475).
 
 Example, secret 03786:
 
@@ -431,7 +431,7 @@ neither 4 nor 5. (The same two rounds also tie 4 and 5.)
 
 A slot with one peg left is settled, and that peg leaves every other slot.
 
-Drawn by [`collectDeductions`](Mastermind/Inference/Human.hs#L367).
+Drawn by [`collectDeductions`](Mastermind/Inference/Human.hs#L373).
 
 Example, secret 21453:
 
@@ -450,7 +450,7 @@ round 4, slot 3 has only 4 left, so 4 leaves slots 1 and 5.
 A present peg with only one slot left goes there, and the other pegs leave
 that slot. An unknown peg may be absent, so this needs a present one.
 
-Drawn by [`collectDeductions`](Mastermind/Inference/Human.hs#L368).
+Drawn by [`collectDeductions`](Mastermind/Inference/Human.hs#L374).
 
 Example, secret 01794:
 
@@ -469,9 +469,9 @@ leave that slot.
 If two slots allow the same two pegs and nothing else, these slots use up
 both pegs, and the two pegs leave every other slot.
 
-Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L392-L404),
+Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L398-L410),
 reading the grid by slot, called by
-[`collectDeductions`](Mastermind/Inference/Human.hs#L371).
+[`collectDeductions`](Mastermind/Inference/Human.hs#L377).
 
 Example, secret 21453:
 
@@ -490,9 +490,9 @@ If two present pegs can only go in the same two slots, these slots hold
 them, and every other peg leaves the two slots. This includes unknown pegs:
 the pair needs to be present, but the pegs it pushes out do not.
 
-Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L392-L404),
+Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L398-L410),
 reading the grid by peg, called by
-[`collectDeductions`](Mastermind/Inference/Human.hs#L372).
+[`collectDeductions`](Mastermind/Inference/Human.hs#L378).
 
 Example, secret 21453:
 
@@ -531,7 +531,7 @@ uses this to check the draft: it fixes the pegs of the draft in the grid
 and runs the inference again. With `--hints`, a contradiction shows as
 "These tentative placements conflict with the scored history."
 
-Drawn by [`refinePositions`](Mastermind/Inference/Human.hs#L345-L356),
+Drawn by [`refinePositions`](Mastermind/Inference/Human.hs#L351-L362),
 called by [`previewPositions`](Mastermind/Inference/Human.hs#L59-L60).
 
 Example, secret 12435, the history of the [split count](#split-count):

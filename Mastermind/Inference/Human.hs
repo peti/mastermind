@@ -140,17 +140,28 @@ maximumMatching grid = foldl' place [] (zip [0 :: Int ..] grid)
                 (Nothing, seen') -> tryPegs seen' rest
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
--- ignore a suggestion. The first guess starts the color search.
+-- ignore a suggestion. The first guess starts the color search. Never
+-- suggest a guess that was played before: if the color search would repeat
+-- one, rearrange its pegs, and failing that, or once the colors are known,
+-- take the first code that fits the grid and was not played. The secret
+-- fits the grid and was not played, or the game would be over, so such a
+-- code always exists.
 makeGuess :: InferenceEngine Guess
 makeGuess = do
   knowledge <- get
   let rules = gameRules knowledge
+      played = map fst (history knowledge)
+      strategy = case (phase knowledge, history knowledge) of
+        (DiscoverColors _, []) -> [unsafeToConfig (take (arity rules) (alphabetPegs (alphabet rules)))]
+        (DiscoverColors colors, latest:earlier) ->
+          let guess = colorGuess rules colors latest earlier
+          in guess : map unsafeToConfig (permutations (fromConfig guess))
+        (ResolvePositions _, _) -> []
+      fitting = map unsafeToConfig (arrangements (solutionGrid knowledge))
   pure $ case unambiguous rules (solutions knowledge) of
     Just config -> config
-    Nothing -> case (phase knowledge, history knowledge) of
-      (DiscoverColors _, []) -> unsafeToConfig (take (arity rules) (alphabetPegs (alphabet rules)))
-      (DiscoverColors colors, latest:earlier) -> colorGuess rules colors latest earlier
-      (ResolvePositions _, rounds) -> positionGuess (solutionGrid knowledge) rounds
+    Nothing -> fromMaybe (error "makeGuess: every code that fits the grid was played")
+                         (find (`notElem` played) (strategy ++ fitting))
 
 oldestRound :: Round -> History -> Round
 oldestRound latest earlier = last (latest : earlier)
@@ -255,32 +266,27 @@ arrangeGuess previous tried pegs
       []      -> (drop 1 spare, take 1 spare ++ chosen)
     best = reverse (snd (foldl' fill (pegs \\ map fst owners, []) [0 .. length tried - 1]))
 
--- Follow the grid slot by slot, using each color at most once. Take the
--- first legal order we have not played, so repeated suggestions make progress
--- even when feedback leaves the grid unchanged.
-positionGuess :: Grid -> History -> Guess
-positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
-  Just pegs -> unsafeToConfig pegs
-  Nothing   -> error "makeGuess: no untried guess fits the position grid"
-  where
-    played = map (fromConfig . fst) rounds
-
 -- The codes that fit the grid, using each color at most once, in order.
 -- Skip a peg if the remaining pegs cannot fill the remaining slots, so
--- every branch leads to a code.
+-- every branch leads to a code. Resolving positions takes the first one
+-- not played, so repeated suggestions make progress even when feedback
+-- leaves the grid unchanged.
 arrangements :: Grid -> [[Peg]]
 arrangements [] = [[]]
 arrangements (choices:rest) =
   [ peg : suffix | peg <- choices, let rest' = map (delete peg) rest, fillable rest', suffix <- arrangements rest' ]
 
 -- Fill the live grid with a code that uses a different peg in every
--- position, trying the pegs of every cell in a random order. Nothing if no
--- such code exists.
-completeGuess :: PositionGrid -> IO (Maybe Guess)
-completeGuess grid = do
+-- position and was not played before, trying the pegs of every cell in a
+-- random order. The code need not fit the scored rounds. Nothing if no
+-- such code exists. Every branch of arrangements leads to a code, so the
+-- search visits at most one code per played guess before it succeeds.
+completeGuess :: Knowledge -> PositionGrid -> IO (Maybe Guess)
+completeGuess knowledge grid = do
   shuffled <- traverse shuffle (toGrid grid)
-  pure (unsafeToConfig <$> matching shuffled)
+  pure (find (`notElem` played) (map unsafeToConfig (arrangements shuffled)))
   where
+    played = map fst (history knowledge)
     shuffle [] = pure []
     shuffle choices = do
       index <- randomRIO (0, length choices - 1)

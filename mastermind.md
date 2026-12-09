@@ -130,13 +130,16 @@ cursor on the first empty position. Empty positions show as **\_**.
     different pegs that the grid allows, picked at random. If no such code
     exists, **Tab** does nothing. In Exhaustive Search, **Tab** only fills
     in codes that match every scored guess. In Human Inference, it follows
-    the grid on display, which can contradict an earlier guess.
+    the grid on display, which can contradict an earlier guess, but it
+    never fills in a guess that was already played: if every code that
+    fits is one, **Tab** does nothing.
 
 **Ctrl-G**
 :   Replace the draft with the suggestion of the engine in view. Exhaustive Search
     suggests a random code that matches every scored guess. Human Inference
     suggests the next step of its strategy: a guess that tests colors while
     the colors are unknown, an untried arrangement of the grid afterwards.
+    It never suggests a guess that was already played.
 
 **Enter**
 :   Submit the draft. Every position must hold a peg, and no peg may occur
