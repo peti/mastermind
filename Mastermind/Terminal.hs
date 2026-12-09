@@ -8,7 +8,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
-import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, completeGuess, forEngine, makeGuess, previewPositions, solutions)
+import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, completeGuess, confirmedColors, forEngine, makeGuess, previewPositions, solutions)
 import Mastermind.Types
 import qualified Mastermind.Types.PegSet as PegSet
 import qualified System.Console.Terminfo as Terminfo
@@ -28,15 +28,34 @@ data ViewSettings = ViewSettings
 
 data Terminal = Terminal Vty.Vty (IORef ViewSettings)
 
+-- A row of the screen, in pieces of plain or bold text.
+data Span = Plain String | Bold String
+
+type Row = [Span]
+
+rowText :: Row -> String
+rowText = concatMap spanText
+  where
+    spanText (Plain text) = text
+    spanText (Bold text) = text
+
 formatRound :: Rules -> Engine -> ScoredRound -> String
-formatRound rules engine = formatRoundWith (gridColumn rules) engine Positions (showPegs . fromConfig)
+formatRound rules engine = rowText . formatRoundWith (gridColumn rules) engine Positions (styleGuess False [] [])
 
-formatRoundWith :: Int -> Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
+formatRoundWith :: Int -> Engine -> GridView -> (Guess -> Row) -> ScoredRound -> Row
 formatRoundWith column engine view showGuess ((guess, score), grids) =
-  formatGridRow column view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
+  formatGridRow column view (showGuess guess ++ [Plain (printf "    %d / %d" (nPos score) (nPegs score))]) (forEngine engine grids)
 
-maskWrongPegs :: [Peg] -> Guess -> String
-maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then showPeg peg else '_') . fromConfig
+-- With hiding on, show the pegs known to be in the code in bold and mask
+-- the pegs ruled out, that is, the pegs missing from every position.
+styleGuess :: Bool -> [Peg] -> [Peg] -> Guess -> Row
+styleGuess False _ _ guess = [Plain (showPegs (fromConfig guess))]
+styleGuess True possible confirmed guess = map style (fromConfig guess)
+  where
+    style peg
+      | peg `elem` confirmed = Bold [showPeg peg]
+      | peg `elem` possible = Plain [showPeg peg]
+      | otherwise = Plain "_"
 
 gridColumn :: Rules -> Int
 gridColumn rules = max 18 (guessWidth + scoreWidth + 2)
@@ -48,8 +67,8 @@ gridColumn rules = max 18 (guessWidth + scoreWidth + 2)
 displayWidth :: String -> Int
 displayWidth = Vty.imageWidth . Vty.string Vty.defAttr
 
-formatGridRow :: Int -> GridView -> String -> PositionGrid -> String
-formatGridRow column view label grid = label ++ replicate (column - displayWidth label) ' ' ++ shown
+formatGridRow :: Int -> GridView -> Row -> PositionGrid -> Row
+formatGridRow column view label grid = label ++ [Plain (replicate (column - displayWidth (rowText label)) ' ' ++ shown)]
   where
     shown = case view of
       Positions -> intercalate "  " (map (showChoices . PegSet.toList) grid)
@@ -98,6 +117,11 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
     column = gridColumn rules
     grids = solutions knowledge
     exactCount = candidateCount knowledge
+    -- Outside the redraw loop, so that every engine computes them once.
+    confirmedHuman = PegSet.toList (confirmedColors Human knowledge)
+    confirmedExact = PegSet.toList (confirmedColors Exhaustive knowledge)
+    confirmedFor Human = confirmedHuman
+    confirmedFor Exhaustive = confirmedExact
     initialDigits = map (fillDigit '_') (forEngine Human grids)
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
     fillDigit digit cell = case (digit, PegSet.toList cell) of
@@ -132,17 +156,17 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
-          showGuess = if hideWrongPegs settings then maskWrongPegs knownColors else showPegs . fromConfig
+          showGuess = styleGuess (hideWrongPegs settings) knownColors (confirmedFor engine)
           historyRows = map (formatRoundWith column engine view showGuess) visible
-                        ++ ["" | not (null visible)]
+                        ++ [[] | not (null visible)]
           status
             | not (null message) = message
             | showHints && isNothing inferred = "These tentative placements conflict with the scored history."
             | otherwise          = ""
-          beforeDraft = titleRows ++ historyRows
+          beforeDraft = map (pure . Plain) titleRows ++ historyRows
           rows = beforeDraft ++
-                 [formatGridRow column view digits preview] ++
-                 (if null status then [] else ["", status])
+                 [formatGridRow column view [Plain digits] preview] ++
+                 (if null status then [] else [[], [Plain status]])
           moveCursor target = edit digits target "" page
           clearToward move =
             let target = if digits !! cursor == '_' then move cursor else cursor
@@ -202,15 +226,16 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
         EvResize _ _ -> editDraft afterTab digits cursor message page
         _ -> edit digits cursor message page
 
-    renderRow "" = Vty.char Vty.defAttr ' '
-    renderRow row = Vty.string Vty.defAttr row
+    renderRow row
+      | null (rowText row) = Vty.char Vty.defAttr ' '
+      | otherwise = Vty.horizCat (map renderSpan row)
+    renderSpan (Plain text) = Vty.string Vty.defAttr text
+    renderSpan (Bold text) = Vty.string (Vty.defAttr `Vty.withStyle` Vty.bold) text
     previous cursor = max 0 (cursor - 1)
     next cursor = min lastSlot (cursor + 1)
     lastSlot = arity rules - 1
     replace cursor digit digits = take cursor digits ++ [digit] ++ drop (cursor + 1) digits
 
--- Apply the entered placements to a fresh copy of the scored grid.
--- A tentative peg occupies its slot and is unavailable in every other slot.
 -- Separate the digits of a non-negative count into groups of three, as in
 -- 17,297,280.
 groupDigits :: Int -> String
@@ -219,6 +244,8 @@ groupDigits n = reverse (intercalate "," (chunks (reverse (show n))))
     chunks [] = []
     chunks digits = take 3 digits : chunks (drop 3 digits)
 
+-- Apply the entered placements to a fresh copy of the scored grid.
+-- A tentative peg occupies its slot and is unavailable in every other slot.
 assumePlacements :: Alphabet -> String -> PositionGrid -> PositionGrid
 assumePlacements pegs digits grid =
   [ PegSet.fromList [ peg | peg <- PegSet.toList choices, all (compatible (pos, peg)) assumptions ]
