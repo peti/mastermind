@@ -61,7 +61,7 @@ defaultArity :: Arity
 defaultArity = 5
 
 helpText :: String
-helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
+helpText = usageInfo "Usage: mastermind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
 
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
