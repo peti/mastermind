@@ -82,17 +82,18 @@ newRound entry = do
 -- rule out more. Clues reduced by that grid shrink before they are
 -- compared, which keeps their comparison from deriving thousands of clues.
 settle :: Rules -> History -> Grid -> Phase -> (Grid, Phase)
-settle rules rounds previous current = case current of
-  ResolvePositions pegs -> (inferPositionsWith pegs (narrow pegs) rounds, current)
-  DiscoverColors colors
-    | length (present colors) == arity rules -> settle rules rounds previous (ResolvePositions (sort (present colors)))
-    | improved == colors -> (grid, current)
-    | otherwise -> settle rules rounds previous (DiscoverColors improved)
-    where
-      grid = inferPositionsWith (present colors) (narrow (alphabetPegs (alphabet rules) \\ absent colors)) rounds
-      improved = refineColors rules rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
+settle rules rounds previous = go
   where
-    narrow candidates = [ filter (`elem` cell) candidates | cell <- previous ]
+    go current = case current of
+      ResolvePositions pegs -> (inferPositionsWith pegs (narrow pegs) rounds, current)
+      DiscoverColors colors
+        | length (present colors) == arity rules -> go (ResolvePositions (sort (present colors)))
+        | improved == colors -> (grid, current)
+        | otherwise -> go (DiscoverColors improved)
+        where
+          grid = inferPositionsWith (present colors) (narrow (alphabetPegs (alphabet rules) \\ absent colors)) rounds
+          improved = refineColors rules rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
+    narrow candidates = map (candidates `intersect`) previous
 
 -- A peg that no position allows is absent. A peg that every way of giving
 -- each position a different peg from its cell must use is present. A grid
@@ -339,20 +340,18 @@ refinePositions required hst initialGrid = refine restrictedGrid (map guessClue 
 
     -- On a wide grid, comparing the clues can derive thousands of new ones,
     -- most of which collapse once the grid narrows. So stop the expansion
-    -- early, narrow the grid with what it found, and expand fully only when
-    -- the partial expansion teaches nothing.
+    -- early, narrow the grid with what it found, and finish the expansion
+    -- only when the partial one teaches nothing.
     refine grid previousClues
       | any null grid || any (`notElem` concat grid) required = Nothing
       | any impossible reduced = Nothing
       | partialGrid /= grid    = refine partialGrid partialClues
-      | nextGrid == grid       = Just grid
-      | otherwise              = refine nextGrid clues
+      | Just clues <- remaining, let nextGrid = step clues, nextGrid /= grid = refine nextGrid clues
+      | otherwise              = Just grid
       where
         reduced = map (reduceClue grid) previousClues
-        (partialClues, complete) = expandCluesUpTo partialLimit reduced
+        (partialClues, remaining) = expandCluesUpTo partialLimit reduced
         partialGrid = step partialClues
-        clues = if complete then partialClues else expandClues reduced
-        nextGrid = if complete then partialGrid else step clues
         step given = applyDeductions grid given (collectDeductions required grid given)
     impossible (HitClue hits cells) = hits < 0 || hits > length cells
     partialLimit = 200
@@ -415,17 +414,20 @@ expandClues :: [HitClue] -> [HitClue]
 expandClues = fst . expandCluesUpTo maxBound
 
 -- Expand the clues until there are more than limit of them. Return the
--- clues and whether the expansion is complete. Unfinished clues stay in the
--- result, so it holds every clue known so far.
-expandCluesUpTo :: Int -> [HitClue] -> ([HitClue], Bool)
-expandCluesUpTo limit = start . nub . filter (not . null . cluePlacements)
+-- clues and, if the expansion stopped early, the full expansion resumed
+-- from where it stopped. Unfinished clues stay in the result, so it holds
+-- every clue known so far.
+expandCluesUpTo :: Int -> [HitClue] -> ([HitClue], Maybe [HitClue])
+expandCluesUpTo limit = start . filter (not . null . cluePlacements)
   where
-    start clues = extend [] clues (Set.fromList clues)
+    start clues = let (seen, queued) = mapAccumL queue Set.empty clues
+                  in extend limit [] (catMaybes queued) seen
     -- seen holds every clue in checked or pending, so that a derived clue
     -- is queued only once.
-    extend checked [] _ = (checked, True)
-    extend checked pending seen | Set.size seen > limit = (checked ++ pending, False)
-    extend checked (clue:pending) seen = extend (clue:checked) (newClues ++ pending) seen'
+    extend _ checked [] _ = (checked, Nothing)
+    extend bound checked pending seen
+      | Set.size seen > bound = (checked ++ pending, Just (fst (extend maxBound checked pending seen)))
+    extend bound checked (clue:pending) seen = extend bound (clue:checked) (newClues ++ pending) seen'
       where
         newClues = catMaybes queued
         (seen', queued) = mapAccumL queue seen
