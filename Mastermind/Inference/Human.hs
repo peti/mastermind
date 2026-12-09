@@ -119,7 +119,7 @@ fillable grid = isJust (foldM place [] (zip [0 :: Int ..] grid))
           | otherwise = case lookup peg owners of
               Nothing -> (Just ((peg, pos) : owners), peg : seen)
               Just other -> case assign owners (peg : seen) other (grid !! other) of
-                (Just moved, seen') -> (Just ((peg, pos) : filter ((/= (peg, other))) moved), seen')
+                (Just moved, seen') -> (Just ((peg, pos) : filter (/= (peg, other)) moved), seen')
                 (Nothing, seen') -> tryPegs seen' rest
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
