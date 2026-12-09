@@ -65,7 +65,6 @@ disappears from the grid.
 | [Tie resolution](#tie-resolution) | One peg of a tie is known: the other has the same status. | [`propagateTie`](Mastermind/Inference/Human.hs#L208-L215) |
 | [Spent count](#spent-count) | Present pegs supply the whole color count of a guess: its unknown pegs are absent. | [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200) |
 | [Full count](#full-count) | A guess needs all of its unknown pegs: they are present. | [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200) |
-| [Last colors](#last-colors) | Only as many pegs are not absent as there are positions: they are all present. | [`refineColors`](Mastermind/Inference/Human.hs#L174-L183) |
 | [Full palette](#full-palette) | All colors of the code are known: every other peg is absent. | [`settle`](Mastermind/Inference/Human.hs#L84-L96) |
 | [Unplaceable color](#unplaceable-color) | No slot allows a peg: it is absent. | [`learnFromGrid`](Mastermind/Inference/Human.hs#L98-L109) |
 | [Indispensable color](#indispensable-color) | The slots cannot all be filled without a peg: it is present. | [`learnFromGrid`](Mastermind/Inference/Human.hs#L98-L109) |
@@ -187,25 +186,6 @@ Example, secret 60718:
 Round 3 has four colors. 0 supplies one and 5 none, so 6, 7 and 8 must
 supply the other three.
 
-### Last colors
-
-The engine treats the whole alphabet as one more guess, with as many colors
-as the code has positions. Once only that many pegs are not absent, all of
-them are present.
-
-Drawn by [`learnFromCount`](Mastermind/Inference/Human.hs#L191-L200),
-applied to the alphabet by
-[`refineColors`](Mastermind/Inference/Human.hs#L181).
-
-Example, secret 56789:
-
-```
-01234  0/0   spent count: 0 to 4 absent; so 5 to 9 present
-```
-
-[Indispensable color](#indispensable-color) reaches the same conclusion; see
-the [notes](#notes).
-
 ### Full palette
 
 Once as many pegs are present as the code has positions, every other peg is
@@ -267,6 +247,12 @@ secret 103:
 After round 2, slots 2 and 3 allow only 0 and 3. Without 0, both slots
 would need 3, and without 3, both would need 0. So 0 and 3 are present.
 (A [naked pair](#naked-pair) also removes them from slot 1.)
+
+A common special case: once only as many pegs are not absent as the code
+has positions, removing any one of them leaves too few pegs for the slots,
+so all of them are present. With the secret 56789, the guess 01234 scores
+0/0, a [spent count](#spent-count) makes 0 to 4 absent, and this rule makes
+5 to 9 present.
 
 ## Positions
 
@@ -594,13 +580,9 @@ conclusions:
 
 ## Notes
 
-- Last colors never draws a conclusion that no other rule draws. Once only
-  as many pegs are not absent as there are positions, removing any one of
-  them leaves too few pegs for the slots, so the indispensable color rule
-  marks all of them present as well.
-- A hidden pair fills its two slots, but it removes only the other
-  *present* pegs from them. While the colors are still being discovered,
-  unknown pegs stay. With pegs 0 to 5 in four positions and the secret
-  2034, the rounds 5301 (0/2), 5320 (0/3) and 4102 (0/3) leave the grid
-  `023  025  345  345`. 0 and 2 fill slots 1 and 2, but the unknown pegs 3
-  and 5 stay there.
+A hidden pair fills its two slots, but it removes only the other
+*present* pegs from them. While the colors are still being discovered,
+unknown pegs stay. With pegs 0 to 5 in four positions and the secret
+2034, the rounds 5301 (0/2), 5320 (0/3) and 4102 (0/3) leave the grid
+`023  025  345  345`. 0 and 2 fill slots 1 and 2, but the unknown pegs 3
+and 5 stay there.

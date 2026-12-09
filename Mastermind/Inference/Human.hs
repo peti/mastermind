@@ -68,7 +68,7 @@ newRound entry = do
       earlier = history knowledge
       rounds = entry : earlier
       (grid, nextPhase) = settle rules rounds (solutionGrid knowledge) $ case phase knowledge of
-        DiscoverColors colors -> DiscoverColors (learnColors rules entry earlier colors)
+        DiscoverColors colors -> DiscoverColors (learnColors entry earlier colors)
         resolved -> resolved
   put (Knowledge rules rounds grid nextPhase)
   pure (fromGrid grid)
@@ -92,7 +92,7 @@ settle rules rounds previous = go
         | otherwise -> go (DiscoverColors improved)
         where
           grid = inferPositionsWith (present colors) (narrow (alphabetPegs (alphabet rules) \\ absent colors)) rounds
-          improved = refineColors rules rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
+          improved = refineColors rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
     narrow candidates = map (candidates `intersect`) previous
 
 -- A peg that no position allows is absent. A peg that every way of giving
@@ -157,8 +157,8 @@ oldestRound latest earlier = last (latest : earlier)
 
 -- Compare each new round with all earlier rounds that changed just one
 -- color, regardless of how the pegs were arranged.
-learnColors :: Rules -> Round -> History -> ColorKnowledge -> ColorKnowledge
-learnColors rules (guess, score) earlier initial = refineColors rules ((guess, score) : earlier) (foldl' observeSwap initial earlier)
+learnColors :: Round -> History -> ColorKnowledge -> ColorKnowledge
+learnColors (guess, score) earlier initial = refineColors ((guess, score) : earlier) (foldl' observeSwap initial earlier)
   where
     current = fromConfig guess
     observeSwap colors (previousGuess, previousScore) =
@@ -173,12 +173,12 @@ learnColors rules (guess, score) earlier initial = refineColors rules ((guess, s
 
 -- Apply the color counts of all rounds and the ties until they teach
 -- nothing new.
-refineColors :: Rules -> History -> ColorKnowledge -> ColorKnowledge
-refineColors rules rounds colors
+refineColors :: History -> ColorKnowledge -> ColorKnowledge
+refineColors rounds colors
   | updated == colors = colors
-  | otherwise         = refineColors rules rounds updated
+  | otherwise         = refineColors rounds updated
   where
-    counts = (alphabetPegs (alphabet rules), arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- rounds ]
+    counts = [ (fromConfig played, nPegs feedback) | (played, feedback) <- rounds ]
     counted = foldl' learnFromCount colors counts
     updated = foldl' propagateTie counted (equivalent colors)
 
