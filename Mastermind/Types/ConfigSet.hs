@@ -17,7 +17,7 @@ import Control.Exception (throwIO)
 import Control.Monad (forM_, replicateM, void)
 import Data.Array.Base (unsafeAt, unsafeRead, unsafeWrite)
 import Data.Array.IO (IOUArray)
-import Data.Array.ST (newArray, newArray_, readArray, runSTUArray, writeArray)
+import Data.Array.ST (newArray, newArray_, runSTUArray, writeArray)
 import Data.Array.Unboxed (UArray, listArray, (!))
 import Data.Array.Unsafe (unsafeFreeze)
 import Data.Bits (setBit, testBit)
@@ -156,19 +156,13 @@ filterMatching (guess, Score wantHits wantColors) set@(ConfigSet width _ bytes) 
                  else count (j + 1) (if slot == j then hits + 1 else hits) (colors + 1)
 
 -- For every position, the pegs that occur there in some configuration, in
--- ascending order. Pegs are ASCII codes, so 128 marks per position suffice.
+-- ascending order.
 pegsByPosition :: ConfigSet -> [[Peg]]
 pegsByPosition (ConfigSet width count bytes) =
-  [ [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], seen ! (j * 128 + code) ]
+  [ [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], unsafeAt seen (j * 128 + code) /= 0 ]
   | j <- [0 .. width - 1] ]
   where
-    seen :: UArray Int Bool
-    seen = runSTUArray $ do
-      marks <- newArray (0, width * 128 - 1) False
-      forM_ [0 .. count - 1] $ \i ->
-        forM_ [0 .. width - 1] $ \j ->
-          writeArray marks (j * 128 + fromIntegral (bytes ! (i * width + j))) True
-      pure marks
+    seen = markPositions width bytes 0 count
 
 -- The pegs that occur in every configuration, in ascending order. A
 -- configuration uses each peg at most once, so counting all bytes counts
@@ -176,15 +170,30 @@ pegsByPosition (ConfigSet width count bytes) =
 commonPegs :: ConfigSet -> [Peg]
 commonPegs (ConfigSet width count bytes)
   | count == 0 = []
-  | otherwise = [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], occurrences ! code == count ]
+  | otherwise = [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], unsafeAt occurrences code == count ]
   where
-    occurrences :: UArray Int Int
-    occurrences = runSTUArray $ do
-      counts <- newArray (0, 127) 0
-      forM_ [0 .. width * count - 1] $ \k -> do
-        let code = fromIntegral (bytes ! k)
-        readArray counts code >>= writeArray counts code . (+ 1)
-      pure counts
+    occurrences = countPegs bytes 0 (width * count)
+
+-- Mark the pegs at every position of the configurations lo .. hi - 1: the
+-- mark of peg code c at position j is at j * 128 + c. Pegs are ASCII codes,
+-- so 128 marks per position suffice. The marks are bytes: Bools would be
+-- packed into bits, and setting one would read and write a whole word.
+markPositions :: Int -> UArray Int Word8 -> Int -> Int -> UArray Int Word8
+markPositions width bytes lo hi = runSTUArray $ do
+  marks <- newArray (0, width * 128 - 1) 0
+  forM_ [lo .. hi - 1] $ \i ->
+    forM_ [0 .. width - 1] $ \j ->
+      unsafeWrite marks (j * 128 + fromIntegral (unsafeAt bytes (i * width + j))) 1
+  pure marks
+
+-- Count the peg codes in the bytes lo .. hi - 1.
+countPegs :: UArray Int Word8 -> Int -> Int -> UArray Int Int
+countPegs bytes lo hi = runSTUArray $ do
+  counts <- newArray (0, 127) 0
+  forM_ [lo .. hi - 1] $ \k -> do
+    let code = fromIntegral (unsafeAt bytes k)
+    unsafeRead counts code >>= unsafeWrite counts code . (+ 1)
+  pure counts
 
 -- Keep the configurations whose position satisfies the predicate. Split
 -- the set into chunks and process them in parallel, in two passes: mark and
