@@ -10,6 +10,7 @@ maintainer:         simons@cryp.to
 category:           Game
 build-type:         Simple
 extra-doc-files:    README.md
+                    mastermind.md
 extra-source-files: test/golden/*.txt
 tested-with:        GHC ==9.12.3 || ==9.12.4 || ==9.14.2
 description:        A simple implementation of the game Mastermind.
