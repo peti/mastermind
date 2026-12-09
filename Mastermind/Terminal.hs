@@ -140,6 +140,12 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           assumed = assumePlacements (alphabet rules) digits grid
           inferred = previewPositions engine knowledge assumed
           preview = fromMaybe assumed inferred
+          -- The human view completes the grid on display, even where it
+          -- contradicts the history. The exhaustive view completes only
+          -- with codes that fit every scored round.
+          completionGrid = case engine of
+            Human      -> Just preview
+            Exhaustive -> inferred
           margin = 1
           title = "Mastermind"
           titleIndent = max 0 ((width - length title) `div` 2 - margin)
@@ -203,13 +209,18 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           edit (showPegs (fromConfig guess)) cursor "" page
         EvKey (KChar 'a') [MCtrl] -> moveCursor 0
         EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot
-        EvKey (KChar '\t') [] -> case inferred of
-          Just inferredGrid
-            | afterTab -> do
-                completion <- completeGuess engine knowledge inferredGrid
-                edit (maybe digits (showPegs . fromConfig) completion) cursor "" page
-            | otherwise -> editDraft True (zipWith fillDigit digits inferredGrid) cursor "" page
+        -- Complete the draft within the grid: the first Tab fills the
+        -- slots with a single peg, the second fills them all. Do nothing
+        -- if no code fits.
+        EvKey (KChar '\t') [] -> case completionGrid of
           Nothing -> edit digits cursor message page
+          Just choices -> do
+            completion <- completeGuess engine knowledge choices
+            case completion of
+              Nothing -> edit digits cursor message page
+              Just code
+                | afterTab -> edit (showPegs (fromConfig code)) cursor "" page
+                | otherwise -> editDraft True (zipWith fillDigit digits choices) cursor "" page
         EvKey KEnter [] -> case parseConfig rules digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill every slot before submitting." page
           Left reason -> edit digits cursor reason page

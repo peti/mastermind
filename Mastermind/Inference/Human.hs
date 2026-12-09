@@ -102,11 +102,18 @@ learnFromGrid pegs grid colors
     ruledOut = filter (`notElem` allowed) unresolved
     required = [ peg | peg <- unresolved, peg `elem` allowed, not (fillable (map (delete peg) grid)) ]
 
--- Whether every position can get a different peg from its cell: find a
--- matching of positions to pegs one position at a time, moving earlier
--- positions to other pegs along an augmenting path when needed.
+-- Whether every position can get a different peg from its cell.
 fillable :: Grid -> Bool
-fillable grid = isJust (foldM place [] (zip [0 :: Int ..] grid))
+fillable = isJust . matching
+
+-- Give every position a different peg from its cell, if possible. Match
+-- the positions one at a time, moving earlier positions to other pegs
+-- along an augmenting path when needed. Within a cell, prefer the pegs
+-- listed first.
+matching :: Grid -> Maybe [Peg]
+matching grid = do
+  owners <- foldM place [] (zip [0 :: Int ..] grid)
+  pure [ peg | pos <- [0 .. length grid - 1], (peg, owner) <- owners, owner == pos ]
   where
     place owners (pos, choices) = fst (assign owners [] pos choices)
     -- owners maps every taken peg to its position. Return the new owners if
@@ -241,11 +248,13 @@ positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
--- Try the live grid in a random order and stop at the first fitting code.
+-- Fill the live grid with a code that uses a different peg in every
+-- position, trying the pegs of every cell in a random order. Nothing if no
+-- such code exists.
 completeGuess :: PositionGrid -> IO (Maybe Guess)
 completeGuess grid = do
   shuffled <- traverse shuffle (toGrid grid)
-  pure (unsafeToConfig <$> listToMaybe (arrangements shuffled))
+  pure (unsafeToConfig <$> matching shuffled)
   where
     shuffle [] = pure []
     shuffle choices = do
