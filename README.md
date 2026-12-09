@@ -5,28 +5,16 @@
 [![stackage Nightly package](http://stackage.org/package/mastermind/badge/nightly)](http://stackage.org/nightly/package/mastermind)
 [![CI Status](https://github.com/peti/mastermind/actions/workflows/haskell-ci.yml/badge.svg)](https://github.com/peti/mastermind/actions/workflows/haskell-ci.yml)
 
-Execute `cabal run mastermind` to play this game. The default game uses five
-positions and the alphabet `0123456789`. For a custom game, run
-`cabal run mastermind -- --alphabet=ABCDEF --positions=4 ABDF`. The alphabet
-must contain distinct alphanumeric characters, and the number of positions
-must be between one and the size of the alphabet. Omit the final code to
-generate a random secret.
+A terminal version of Mastermind with codes of distinct pegs. Two inference
+engines follow the game: one reasons the way a person would, the other keeps
+every code that matches the scored guesses.
 
-In the terminal, press **Ctrl-T** to switch between **Human Inference**
-and **Exhaustive Search**. Use `--inference=computer` to open Exhaustive Search
-by default for that game, or `--inference=human` to open Human Inference.
-Both views use the same scored guesses. Press **Ctrl-V** to switch between possible
-pegs by position and the union of possible colors.
-**Ctrl-G** fills in a guess from the active view. In Exhaustive Search, it picks
-a random code that matches all scored guesses. **Tab** fills in any empty
-positions that have only one possible peg in the live grid. Press **Tab** twice
-in a row to randomly fill the remaining positions, keeping the pegs already
-entered.
+Execute `cabal run mastermind` to play the default game, and
+`cabal run mastermind -- --help` for a summary of the options.
 
-Press **Ctrl-O** to show or hide excluded pegs in the terminal history. Hiding is
-enabled by default (`--hide=yes`). Use `--hide=no` to start with full guesses.
-The printed history always shows full guesses.
+The manual page [mastermind.md](mastermind.md) describes the rules, all
+command-line options, and the keys of the full-screen interface. To read it
+with `man`, convert it with [pandoc](https://pandoc.org):
 
-Use `--automatic=colors` to let the selected inference engine guess until it
-knows all the colors in the secret, or `--automatic=all` to let it solve the whole code.
-`--auto` is a synonym for `--automatic`.
+    pandoc -s -t man mastermind.md -o mastermind.6
+    man ./mastermind.6
