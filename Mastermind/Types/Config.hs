@@ -9,7 +9,7 @@ module Mastermind.Types.Config
   , match
   ) where
 
-import Data.ByteString.Short (ShortByteString, index, pack, unpack)
+import Data.ByteString.Short (ShortByteString, pack, unpack)
 import qualified Data.ByteString.Short as Short
 import Data.List (delete, nub)
 import Mastermind.Types.Peg
@@ -66,10 +66,9 @@ genConfig' n pegs = do
   let peg = pegs !! choice
   (peg :) <$> genConfig' (n - 1) (delete peg pegs)
 
--- Work on the bytes directly: the exhaustive engine scores every candidate.
+-- Count the positional hits and the matching colors.
 match :: Config -> Guess -> Score
 match (Config cfg) (Config x) = Score hits colors
   where
-    positions = [0 .. Short.length cfg - 1]
-    hits   = length [ () | i <- positions, index cfg i == index x i ]
-    colors = length [ () | i <- positions, index cfg i `Short.elem` x ]
+    hits   = length (filter id (zipWith (==) (unpack cfg) (unpack x)))
+    colors = Short.length (Short.filter (`Short.elem` x) cfg)
