@@ -2,7 +2,8 @@ module Mastermind.Inference.Human (module Mastermind.Inference.Human, unambiguou
 
 import Control.Monad.State.Strict (State, get, put)
 import Data.List
-import Data.Maybe (fromMaybe, listToMaybe)
+import Control.Monad (foldM)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Ord (comparing)
 import Mastermind.Types
 import qualified Mastermind.Types.PegSet as PegSet
@@ -67,19 +68,59 @@ newRound entry = do
   let rules = gameRules knowledge
       earlier = history knowledge
       rounds = entry : earlier
-      nextPhase = case phase knowledge of
-        DiscoverColors colors ->
-          let learned = learnColors rules entry earlier colors
-          in if length (present learned) == arity rules
-             then ResolvePositions (sort (present learned))
-             else DiscoverColors learned
+      (grid, nextPhase) = settle rules rounds $ case phase knowledge of
+        DiscoverColors colors -> DiscoverColors (learnColors rules entry earlier colors)
         resolved -> resolved
-      grid = case nextPhase of
-        DiscoverColors colors ->
-          inferPositionsWith (arity rules) (present colors) (alphabetPegs (alphabet rules) \\ absent colors) rounds
-        ResolvePositions pegs -> inferPositionsWith (arity rules) pegs pegs rounds
   put (Knowledge rules rounds grid nextPhase)
   pure (fromGrid grid)
+
+-- Infer the positions that the colors allow. While colors are still being
+-- discovered, the grid can teach more about them: feed that back into the
+-- color knowledge and infer again, until neither changes. Once all colors
+-- are present, resolve the positions among them alone.
+settle :: Rules -> History -> Phase -> (Grid, Phase)
+settle rules rounds current = case current of
+  ResolvePositions pegs -> (inferPositionsWith (arity rules) pegs pegs rounds, current)
+  DiscoverColors colors
+    | length (present colors) == arity rules -> settle rules rounds (ResolvePositions (sort (present colors)))
+    | improved == colors -> (grid, current)
+    | otherwise -> settle rules rounds (DiscoverColors improved)
+    where
+      grid = inferPositionsWith (arity rules) (present colors) (alphabetPegs (alphabet rules) \\ absent colors) rounds
+      improved = refineColors rules rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
+
+-- A peg that no position allows is absent. A peg that every way of giving
+-- each position a different peg from its cell must use is present. A grid
+-- with an empty cell contradicts the clues, so it teaches nothing.
+learnFromGrid :: [Peg] -> Grid -> ColorKnowledge -> ColorKnowledge
+learnFromGrid pegs grid colors
+  | any null grid = colors
+  | otherwise = markColors required ruledOut colors
+  where
+    allowed = nub (concat grid)
+    unresolved = pegs \\ (present colors ++ absent colors)
+    ruledOut = filter (`notElem` allowed) unresolved
+    required = [ peg | peg <- unresolved, peg `elem` allowed, not (fillable (map (delete peg) grid)) ]
+
+-- Whether every position can get a different peg from its cell: find a
+-- matching of positions to pegs one position at a time, moving earlier
+-- positions to other pegs along an augmenting path when needed.
+fillable :: Grid -> Bool
+fillable grid = isJust (foldM place [] (zip [0 :: Int ..] grid))
+  where
+    place owners (pos, choices) = fst (assign owners [] pos choices)
+    -- owners maps every taken peg to its position. Return the new owners if
+    -- pos gets a peg, and the pegs visited on the way.
+    assign owners visited pos = tryPegs visited
+      where
+        tryPegs seen [] = (Nothing, seen)
+        tryPegs seen (peg : rest)
+          | peg `elem` seen = tryPegs seen rest
+          | otherwise = case lookup peg owners of
+              Nothing -> (Just ((peg, pos) : owners), peg : seen)
+              Just other -> case assign owners (peg : seen) other (grid !! other) of
+                (Just moved, seen') -> (Just ((peg, pos) : filter ((/= (peg, other))) moved), seen')
+                (Nothing, seen') -> tryPegs seen' rest
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
 -- ignore a suggestion. The first guess starts the color search.
@@ -100,7 +141,7 @@ oldestRound = foldl' (\_ roundEntry -> roundEntry)
 -- Compare each new round with all earlier rounds that changed just one
 -- color, regardless of how the pegs were arranged.
 learnColors :: Rules -> Round -> History -> ColorKnowledge -> ColorKnowledge
-learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap initial earlier)
+learnColors rules (guess, score) earlier initial = refineColors rules ((guess, score) : earlier) (foldl' observeSwap initial earlier)
   where
     current = fromConfig guess
     observeSwap colors (previousGuess, previousScore) =
@@ -113,13 +154,16 @@ learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap in
           _  -> colors
         _ -> colors
 
-    counts = (alphabetPegs (alphabet rules), arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
-    refine colors
-      | updated == colors = colors
-      | otherwise         = refine updated
-      where
-        counted = foldl' learnFromCount colors counts
-        updated = foldl' propagateTie counted (equivalent colors)
+-- Apply the color counts of all rounds and the ties until they teach
+-- nothing new.
+refineColors :: Rules -> History -> ColorKnowledge -> ColorKnowledge
+refineColors rules rounds colors
+  | updated == colors = colors
+  | otherwise         = refineColors rules rounds updated
+  where
+    counts = (alphabetPegs (alphabet rules), arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- rounds ]
+    counted = foldl' learnFromCount colors counts
+    updated = foldl' propagateTie counted (equivalent colors)
 
 markColors :: [Peg] -> [Peg] -> ColorKnowledge -> ColorKnowledge
 markColors correct wrong colors = colors

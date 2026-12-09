@@ -3,12 +3,12 @@ secret ZYX
   solved in 1 rounds
 secret ZY1
   ZYX  2/2  Z12 Y12 X12  colors -
-  YX1  1/2  Z Y 1  colors -
+  YX1  1/2  Z Y 1  colors 1YZ
   solved in 2 rounds
 secret ZY2
   ZYX  2/2  Z12 Y12 X12  colors -
   YX1  0/1  Z Y2 X2  colors Z
-  XZ2  1/2  Z Y 2  colors Z
+  XZ2  1/2  Z Y 2  colors 2YZ
   solved in 3 rounds
 secret ZXY
   ZYX  1/3  XYZ XYZ XYZ  colors XYZ
@@ -17,11 +17,11 @@ secret ZXY
   solved in 3 rounds
 secret ZX1
   ZYX  1/2  ZYX12 ZYX12 ZYX12  colors -
-  YX1  2/2  Z X 1  colors -
+  YX1  2/2  Z X 1  colors 1XZ
   solved in 2 rounds
 secret ZX2
   ZYX  1/2  ZYX12 ZYX12 ZYX12  colors -
-  YX1  1/1  Z X 2  colors Z
+  YX1  1/1  Z X 2  colors 2XZ
   solved in 2 rounds
 secret Z1Y
   ZYX  1/2  ZYX12 ZYX12 ZYX12  colors -
@@ -53,7 +53,7 @@ secret Z2X
   solved in 3 rounds
 secret Z21
   ZYX  1/1  Z12 Y12 X12  colors -
-  YX1  1/1  Z 2 1  colors -
+  YX1  1/1  Z 2 1  colors 12Z
   solved in 2 rounds
 secret YZX
   ZYX  1/3  XYZ XYZ XYZ  colors XYZ
@@ -69,7 +69,7 @@ secret YZ1
 secret YZ2
   ZYX  0/2  YX12 ZX12 ZY12  colors -
   YX1  1/1  Y2 ZX2 Z2  colors Z
-  XZ2  2/2  Y Z 2  colors Z
+  XZ2  2/2  Y Z 2  colors 2YZ
   solved in 3 rounds
 secret YXZ
   ZYX  0/3  XY XZ YZ  colors XYZ
@@ -87,7 +87,7 @@ secret YX2
 secret Y1Z
   ZYX  0/2  YX12 ZX12 ZY12  colors -
   YX1  1/2  YX12 ZX12 ZY12  colors -
-  X1Z  2/2  Y 1 Z  colors -
+  X1Z  2/2  Y 1 Z  colors 1YZ
   solved in 3 rounds
 secret Y1X
   ZYX  1/2  ZYX12 ZYX12 ZYX12  colors -
@@ -97,7 +97,7 @@ secret Y1X
 secret Y12
   ZYX  0/1  YX12 ZX12 ZY12  colors -
   YX1  1/2  YX12 X12 Y12  colors 1
-  XZ2  1/1  Y 1 2  colors 1
+  XZ2  1/1  Y 1 2  colors 12Y
   solved in 3 rounds
 secret Y2Z
   ZYX  0/2  YX12 ZX12 ZY12  colors -
@@ -178,9 +178,8 @@ secret X21
 secret 1ZY
   ZYX  0/2  YX12 ZX12 ZY12  colors -
   YX1  0/2  X12 Z12 ZY2  colors -
-  X1Z  0/2  12 Z2 Y2  colors -
-  1ZY  3/3  1 Z Y  colors 1YZ
-  solved in 4 rounds
+  X1Z  0/2  1 Z Y  colors 1YZ
+  solved in 3 rounds
 secret 1ZX
   ZYX  1/2  ZYX12 ZYX12 ZYX12  colors -
   YX1  0/2  ZX12 ZY12 ZYX2  colors -
@@ -205,7 +204,7 @@ secret 1YX
 secret 1Y2
   ZYX  1/1  Z12 Y12 X12  colors -
   YX1  0/2  12 Y12 X2  colors 1
-  XZ2  1/1  1 Y 2  colors 1
+  XZ2  1/1  1 Y 2  colors 12Y
   solved in 3 rounds
 secret 1XZ
   ZYX  0/2  YX12 ZX12 ZY12  colors -
@@ -232,8 +231,8 @@ secret 12Z
 secret 12Y
   ZYX  0/1  YX12 ZX12 ZY12  colors -
   YX1  0/2  X12 12 Y2  colors 1
-  XZ2  0/1  12 12 Y  colors 1
-  Z2Y  2/2  1 2 Y  colors 12Y
+  XZ2  0/1  12 12 Y  colors 12Y
+  12Y  3/3  1 2 Y  colors 12Y
   solved in 4 rounds
 secret 12X
   ZYX  1/1  Z12 Y12 X12  colors -
@@ -270,7 +269,7 @@ secret 2YX
   solved in 3 rounds
 secret 2Y1
   ZYX  1/1  Z12 Y12 X12  colors -
-  YX1  1/2  2 Y 1  colors 1
+  YX1  1/2  2 Y 1  colors 12Y
   solved in 2 rounds
 secret 2XZ
   ZYX  0/2  YX12 ZX12 ZY12  colors -
@@ -295,8 +294,8 @@ secret 21Z
 secret 21Y
   ZYX  0/1  YX12 ZX12 ZY12  colors -
   YX1  0/2  X12 12 Y2  colors 1
-  XZ2  0/1  12 12 Y  colors 1
-  Z2Y  1/2  2 1 Y  colors 12Y
+  XZ2  0/1  12 12 Y  colors 12Y
+  12Y  1/3  2 1 Y  colors 12Y
   solved in 4 rounds
 secret 21X
   ZYX  1/1  Z12 Y12 X12  colors -

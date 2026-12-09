@@ -3,7 +3,7 @@ secret 01
   solved in 1 rounds
 secret 02
   01  1/1  023 123  colors -
-  12  1/1  0 2  colors -
+  12  1/1  0 2  colors 02
   solved in 2 rounds
 secret 03
   01  1/1  023 123  colors -
@@ -23,9 +23,8 @@ secret 13
   solved in 3 rounds
 secret 20
   01  0/1  123 023  colors -
-  12  0/1  23 03  colors -
-  20  2/2  2 0  colors 02
-  solved in 3 rounds
+  12  0/1  2 0  colors 02
+  solved in 2 rounds
 secret 21
   01  1/1  023 123  colors -
   12  0/2  2 1  colors 12
