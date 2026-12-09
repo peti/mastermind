@@ -18,7 +18,7 @@ import Control.Monad (forM_, replicateM, void)
 import Data.Array.Base (unsafeAt, unsafeRead, unsafeWrite)
 import Data.Array.IO (IOUArray)
 import Data.Array.ST (newArray, newArray_, runSTUArray, writeArray)
-import Data.Array.Unboxed (UArray, listArray, (!))
+import Data.Array.Unboxed (UArray, listArray)
 import Data.Array.Unsafe (unsafeFreeze)
 import Data.Bits (setBit, testBit)
 import Data.Word (Word64, Word8)
@@ -106,7 +106,7 @@ size (ConfigSet _ count _) = count
 index :: ConfigSet -> Int -> Config
 index (ConfigSet width count bytes) i
   | i < 0 || i >= count = error ("ConfigSet.index: " ++ show i ++ " is out of range")
-  | otherwise = unsafeToConfig [ unsafeToPeg (bytes ! (i * width + j)) | j <- [0 .. width - 1] ]
+  | otherwise = unsafeToConfig [ unsafeToPeg (unsafeAt bytes (i * width + j)) | j <- [0 .. width - 1] ]
 
 toList :: ConfigSet -> [Config]
 toList set = map (index set) [0 .. size set - 1]
