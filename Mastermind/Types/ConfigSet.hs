@@ -13,7 +13,7 @@ module Mastermind.Types.ConfigSet
 
 import Control.Concurrent (forkFinally, getNumCapabilities)
 import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
-import Control.Exception (throwIO)
+import Control.Exception (evaluate, throwIO)
 import Control.Monad (forM_, replicateM, void)
 import Data.Array.Base (unsafeAt, unsafeRead, unsafeWrite)
 import Data.Array.IO (IOUArray)
@@ -156,23 +156,25 @@ filterMatching (guess, Score wantHits wantColors) set@(ConfigSet width _ bytes) 
                  else count (j + 1) (if slot == j then hits + 1 else hits) (colors + 1)
 
 -- For every position, the pegs that occur there in some configuration, in
--- ascending order.
+-- ascending order. Mark the chunks in parallel; a peg occurs at a position
+-- if some chunk marked it there.
 pegsByPosition :: ConfigSet -> [[Peg]]
 pegsByPosition (ConfigSet width count bytes) =
-  [ [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], unsafeAt seen (j * 128 + code) /= 0 ]
+  [ [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], any (\seen -> unsafeAt seen (j * 128 + code) /= 0) parts ]
   | j <- [0 .. width - 1] ]
   where
-    seen = markPositions width bytes 0 count
+    parts = parallelMap (uncurry (markPositions width bytes)) (chunkRanges count)
 
 -- The pegs that occur in every configuration, in ascending order. A
 -- configuration uses each peg at most once, so counting all bytes counts
--- the configurations that contain each peg.
+-- the configurations that contain each peg. Count the chunks in parallel
+-- and add up their counts.
 commonPegs :: ConfigSet -> [Peg]
 commonPegs (ConfigSet width count bytes)
   | count == 0 = []
-  | otherwise = [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], unsafeAt occurrences code == count ]
+  | otherwise = [ unsafeToPeg (fromIntegral code) | code <- [0 .. 127], sum [ unsafeAt part code | part <- parts ] == count ]
   where
-    occurrences = countPegs bytes 0 (width * count)
+    parts = parallelMap (\(lo, hi) -> countPegs bytes (lo * width) (hi * width)) (chunkRanges count)
 
 -- Mark the pegs at every position of the configurations lo .. hi - 1: the
 -- mark of peg code c at position j is at j * 128 + c. Pegs are ASCII codes,
@@ -217,7 +219,7 @@ select keep (ConfigSet width count bytes) = unsafePerformIO $ do
   runParallel [ copy marks out lo hi offset | ((lo, hi), offset) <- zip chunks offsets ]
   ConfigSet width survivors <$> unsafeFreeze out
   where
-    chunks = [ (lo, min count (lo + chunkSize)) | lo <- [0, chunkSize .. count - 1] ]
+    chunks = chunkRanges count
     mark :: IOUArray Int Word8 -> Int -> Int -> IO Int
     mark marks lo hi = go lo 0
       where
@@ -242,6 +244,23 @@ select keep (ConfigSet width count bytes) = unsafePerformIO $ do
 -- stay on the calling thread.
 chunkSize :: Int
 chunkSize = 65536
+
+-- Split the configurations 0 .. count - 1 into ranges lo .. hi - 1 of at
+-- most chunkSize configurations each.
+chunkRanges :: Int -> [(Int, Int)]
+chunkRanges count = [ (lo, min count (lo + chunkSize)) | lo <- [0, chunkSize .. count - 1] ]
+
+-- Map the function over the list in parallel, evaluating every result to
+-- weak head normal form. Meant for results such as unboxed arrays, which
+-- that evaluates completely.
+--
+-- unsafePerformIO is safe here: every job writes only its own result, and
+-- the results escape only once all jobs are done.
+parallelMap :: (a -> b) -> [a] -> [b]
+parallelMap f xs = unsafePerformIO $ do
+  results <- mapM (const newEmptyMVar) xs
+  runParallel [ evaluate (f x) >>= putMVar result | (x, result) <- zip xs results ]
+  mapM takeMVar results
 
 -- Run the jobs on all capabilities. The workers take jobs from a shared
 -- queue, so a slow job does not hold up the others. Wait for all workers,
