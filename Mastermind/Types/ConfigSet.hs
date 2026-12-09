@@ -47,24 +47,30 @@ instance Show ConfigSet where
 -- the next configuration.
 --
 -- unsafePerformIO is safe here: the array escapes only once frozen, and
--- every block writes only its own bytes.
+-- every block writes only its own bytes. Count in Integer first: the bytes
+-- of a large space overflow Int, and the unchecked writes would then run
+-- past the end of an undersized array.
 configSpace :: Rules -> ConfigSet
-configSpace rules = unsafePerformIO $ do
-  out <- newBytes (width * count)
-  runParallel [ fillBlock out fixed (n * blockSize) | (n, fixed) <- zip [0 ..] (arrangementsOf depth) ]
-  ConfigSet width count <$> unsafeFreeze out
+configSpace rules
+  | toInteger width * exactCount > toInteger (maxBound :: Int) =
+      error ("ConfigSet.configSpace: " ++ show exactCount ++ " configurations are too many for an exhaustive search")
+  | otherwise = unsafePerformIO $ do
+      out <- newBytes (width * count)
+      runParallel [ fillBlock out fixed (n * blockSize) | (n, fixed) <- zip [0 ..] (arrangementsOf depth) ]
+      ConfigSet width count <$> unsafeFreeze out
   where
     width = arity rules
     pegs = map fromPeg (alphabetPegs (alphabet rules))
     pegCount = length pegs
     codes = listArray (0, pegCount - 1) pegs :: UArray Int Word8
-    count = arrangementCount pegCount width
+    exactCount = arrangementCount pegCount width
+    count = fromInteger exactCount
     -- Fix the first two pegs of every block, unless the space is too small
     -- to be worth splitting.
     depth
       | count < chunkSize = 0
       | otherwise = min 2 width
-    blockSize = arrangementCount (pegCount - depth) (width - depth)
+    blockSize = fromInteger (arrangementCount (pegCount - depth) (width - depth))
     -- The alphabet indices of all arrangements of k pegs, in lexicographic order.
     arrangementsOf :: Int -> [[Int]]
     arrangementsOf k = go k []
@@ -91,8 +97,8 @@ configSpace rules = unsafePerformIO $ do
       void (place (length fixed) (foldl' setBit 0 fixed) base)
 
 -- The number of arrangements of k out of n distinct pegs.
-arrangementCount :: Int -> Int -> Int
-arrangementCount n k = product [n - k + 1 .. n]
+arrangementCount :: Int -> Int -> Integer
+arrangementCount n k = product [toInteger (n - k + 1) .. toInteger n]
 
 size :: ConfigSet -> Int
 size (ConfigSet _ count _) = count
