@@ -223,3 +223,21 @@ With *n* pegs and *k* positions, that is *n*! / (*n* - *k*)! codes: about 121 MB
 for 14 pegs and 7 positions, 4.2 GB for 16 pegs and 8 positions. Human
 Inference needs no such memory, so it can play much larger games as long as
 Exhaustive Search is never selected.
+
+# AUTHOR
+
+Peter Simons \<simons@cryp.to\>
+
+# COPYRIGHT
+
+Copyright (c) 2026, Peter Simons. **mastermind** is free software, distributed
+under the BSD 3-Clause License; see the file **LICENSE** in the source
+distribution.
+
+# SEE ALSO
+
+Mastermind (board game)
+:   <https://en.wikipedia.org/wiki/Mastermind_(board_game)>
+
+Bulls and Cows
+:   <https://en.wikipedia.org/wiki/Bulls_and_cows>
