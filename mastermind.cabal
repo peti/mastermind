@@ -41,6 +41,7 @@ executable mastermind
     , base           >=4   && <5
     , array
     , bytestring
+    , containers
     , mtl
     , random
     , terminfo
@@ -73,6 +74,7 @@ test-suite golden
     , base           >=4 && <5
     , array
     , bytestring
+    , containers
     , mtl
     , random
 

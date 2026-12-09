@@ -2,7 +2,8 @@ module Mastermind.Inference.Human (module Mastermind.Inference.Human, unambiguou
 
 import Control.Monad.State.Strict (State, get, put)
 import Data.List
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
+import qualified Data.Set as Set
 import Mastermind.Types
 import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
@@ -66,7 +67,7 @@ newRound entry = do
   let rules = gameRules knowledge
       earlier = history knowledge
       rounds = entry : earlier
-      (grid, nextPhase) = settle rules rounds $ case phase knowledge of
+      (grid, nextPhase) = settle rules rounds (solutionGrid knowledge) $ case phase knowledge of
         DiscoverColors colors -> DiscoverColors (learnColors rules entry earlier colors)
         resolved -> resolved
   put (Knowledge rules rounds grid nextPhase)
@@ -76,16 +77,22 @@ newRound entry = do
 -- discovered, the grid can teach more about them: feed that back into the
 -- color knowledge and infer again, until neither changes. Once all colors
 -- are present, resolve the positions among them alone.
-settle :: Rules -> History -> Phase -> (Grid, Phase)
-settle rules rounds current = case current of
-  ResolvePositions pegs -> (inferPositionsWith (arity rules) pegs pegs rounds, current)
+--
+-- Start from the previous grid: a new round only adds clues, so it can only
+-- rule out more. Clues reduced by that grid shrink before they are
+-- compared, which keeps their comparison from deriving thousands of clues.
+settle :: Rules -> History -> Grid -> Phase -> (Grid, Phase)
+settle rules rounds previous current = case current of
+  ResolvePositions pegs -> (inferPositionsWith pegs (narrow pegs) rounds, current)
   DiscoverColors colors
-    | length (present colors) == arity rules -> settle rules rounds (ResolvePositions (sort (present colors)))
+    | length (present colors) == arity rules -> settle rules rounds previous (ResolvePositions (sort (present colors)))
     | improved == colors -> (grid, current)
-    | otherwise -> settle rules rounds (DiscoverColors improved)
+    | otherwise -> settle rules rounds previous (DiscoverColors improved)
     where
-      grid = inferPositionsWith (arity rules) (present colors) (alphabetPegs (alphabet rules) \\ absent colors) rounds
+      grid = inferPositionsWith (present colors) (narrow (alphabetPegs (alphabet rules) \\ absent colors)) rounds
       improved = refineColors rules rounds (learnFromGrid (alphabetPegs (alphabet rules)) grid colors)
+  where
+    narrow candidates = [ filter (`elem` cell) candidates | cell <- previous ]
 
 -- A peg that no position allows is absent. A peg that every way of giving
 -- each position a different peg from its cell must use is present. A grid
@@ -256,6 +263,15 @@ positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
+
+-- The codes that fit the grid, using each color at most once, in order.
+-- Skip a peg if the remaining pegs cannot fill the remaining slots, so
+-- every branch leads to a code.
+arrangements :: Grid -> [[Peg]]
+arrangements [] = [[]]
+arrangements (choices:rest) =
+  [ peg : suffix | peg <- choices, let rest' = map (delete peg) rest, fillable rest', suffix <- arrangements rest' ]
+
 -- Fill the live grid with a code that uses a different peg in every
 -- position, trying the pegs of every cell in a random order. Nothing if no
 -- such code exists.
@@ -270,15 +286,10 @@ completeGuess grid = do
       let peg = choices !! index
       (peg :) <$> shuffle (delete peg choices)
 
-arrangements :: Grid -> [[Peg]]
-arrangements [] = [[]]
-arrangements (choices:rest) =
-  [ peg : suffix | peg <- choices, suffix <- arrangements (map (delete peg) rest) ]
-
 data HitClue = HitClue { hitsNeeded :: Int
                        , cluePlacements :: [Placement]
                        }
-  deriving (Eq)
+  deriving (Eq, Ord)
 
 guessClue :: Round -> HitClue
 guessClue (guess, feedback) = HitClue (nPos feedback) (zip [0..] (fromConfig guess))
@@ -307,9 +318,9 @@ reduceClue grid = reduce
 
 -- Before all colors are known, a slot may include optional colors. Only
 -- confirmed colors are required to appear somewhere in the grid.
-inferPositionsWith :: Int -> [Peg] -> [Peg] -> History -> Grid
-inferPositionsWith positions required candidates hst =
-  fromMaybe (replicate positions []) (refinePositions required hst (replicate positions candidates))
+inferPositionsWith :: [Peg] -> Grid -> History -> Grid
+inferPositionsWith required start hst =
+  fromMaybe (map (const []) start) (refinePositions required hst start)
 
 -- Start from an existing grid to test tentative placements against the
 -- same clues. A tentative grid can contradict the feedback.
@@ -326,17 +337,25 @@ refinePositions required hst initialGrid = refine restrictedGrid (map guessClue 
                      | (pos, choices) <- zip [0..] initialGrid ]
     allows pos peg (guessPos, guessPeg) = peg /= guessPeg || pos == guessPos
 
+    -- On a wide grid, comparing the clues can derive thousands of new ones,
+    -- most of which collapse once the grid narrows. So stop the expansion
+    -- early, narrow the grid with what it found, and expand fully only when
+    -- the partial expansion teaches nothing.
     refine grid previousClues
       | any null grid || any (`notElem` concat grid) required = Nothing
       | any impossible reduced = Nothing
+      | partialGrid /= grid    = refine partialGrid partialClues
       | nextGrid == grid       = Just grid
       | otherwise              = refine nextGrid clues
       where
         reduced = map (reduceClue grid) previousClues
-        clues = expandClues reduced
-        deductions = collectDeductions required grid clues
-        nextGrid = applyDeductions grid clues deductions
+        (partialClues, complete) = expandCluesUpTo partialLimit reduced
+        partialGrid = step partialClues
+        clues = if complete then partialClues else expandClues reduced
+        nextGrid = if complete then partialGrid else step clues
+        step given = applyDeductions grid given (collectDeductions required grid given)
     impossible (HitClue hits cells) = hits < 0 || hits > length cells
+    partialLimit = 200
 
 collectDeductions :: [Peg] -> Grid -> [HitClue] -> ([Placement], [Placement])
 collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
@@ -393,15 +412,28 @@ clueDeductions (HitClue hits cells)
 -- For example, two hits among A, B, C, D and one among A, B give a new
 -- one-hit clue over C and D. Each new clue uses a subset of an earlier one.
 expandClues :: [HitClue] -> [HitClue]
-expandClues = extend [] . nub . filter (not . null . cluePlacements)
+expandClues = fst . expandCluesUpTo maxBound
+
+-- Expand the clues until there are more than limit of them. Return the
+-- clues and whether the expansion is complete. Unfinished clues stay in the
+-- result, so it holds every clue known so far.
+expandCluesUpTo :: Int -> [HitClue] -> ([HitClue], Bool)
+expandCluesUpTo limit = start . nub . filter (not . null . cluePlacements)
   where
-    extend checked [] = checked
-    extend checked (clue:pending) = extend (clue:checked) (newClues ++ pending)
+    start clues = extend [] clues (Set.fromList clues)
+    -- seen holds every clue in checked or pending, so that a derived clue
+    -- is queued only once.
+    extend checked [] _ = (checked, True)
+    extend checked pending seen | Set.size seen > limit = (checked ++ pending, False)
+    extend checked (clue:pending) seen = extend (clue:checked) (newClues ++ pending) seen'
       where
-        newClues = nub [ derived
-                       | other <- checked, derived <- compareClues clue other
-                       , not (null (cluePlacements derived))
-                       , derived `notElem` (clue:checked), derived `notElem` pending ]
+        newClues = catMaybes queued
+        (seen', queued) = mapAccumL queue seen
+          [ derived | other <- checked, derived <- compareClues clue other
+                    , not (null (cluePlacements derived)) ]
+    queue seen derived
+      | derived `Set.member` seen = (seen, Nothing)
+      | otherwise                 = (Set.insert derived seen, Just derived)
 
 -- The shared placements supply at most the smaller hit count and at least
 -- the hits that cannot fit in either guess's unshared placements. When both
@@ -413,9 +445,15 @@ compareClues (HitClue leftHits left) (HitClue rightHits right)
                 , HitClue (leftHits - lowerBound) leftOnly
                 , HitClue (rightHits - lowerBound) rightOnly ]
   where
-    shared = left `intersect` right
-    leftOnly = left \\ shared
-    rightOnly = right \\ shared
+    (shared, leftOnly, rightOnly) = split left right
+    -- The placements of a clue are in slot order, one per slot, so a single
+    -- merge finds the shared ones and keeps the order that intersect and
+    -- (\\) would. Clue expansion calls this for every pair of clues.
+    split (a : as) (b : bs) = case compare a b of
+      EQ -> let (s, l, r) = split as bs in (a : s, l, r)
+      LT -> let (s, l, r) = split as (b : bs) in (s, a : l, r)
+      GT -> let (s, l, r) = split (a : as) bs in (s, l, b : r)
+    split as bs = ([], as, bs)
     upperBound = minimum [leftHits, rightHits, length shared]
     lowerBound = maximum [leftHits - length leftOnly, rightHits - length rightOnly, conflictBound]
     -- If two one-hit clues differ only by 7 in slot 1 versus 7 in slot 2,
