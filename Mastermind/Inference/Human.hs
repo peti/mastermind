@@ -272,9 +272,6 @@ data HitClue = HitClue { hitsNeeded :: Int
                        }
   deriving (Eq)
 
-remainingHits :: Grid -> Round -> Int
-remainingHits grid = hitsNeeded . reduceClue grid . guessClue
-
 guessClue :: Round -> HitClue
 guessClue (guess, feedback) = HitClue (nPos feedback) (zip [0..] (fromConfig guess))
 

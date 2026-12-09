@@ -12,7 +12,6 @@ module Mastermind.Inference.Computer
   , makeGuess
   , completeGuess
   , configSpace
-  , validConfigs
   ) where
 
 import Control.Monad.State.Strict (State, get, put)
@@ -22,9 +21,6 @@ import Mastermind.Types
 import qualified Mastermind.Types.ConfigSet as ConfigSet
 import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
-
-validConfigs :: Rules -> History -> ConfigSet
-validConfigs rules = foldr ConfigSet.filterMatching (configSpace rules)
 
 data Knowledge = Knowledge
   { gameRules :: Rules
