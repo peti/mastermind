@@ -51,8 +51,16 @@ candidateGrid = map PegSet.fromList . ConfigSet.pegsByPosition
 candidateCount :: Knowledge -> Int
 candidateCount = ConfigSet.size . candidates
 
+-- A code that uses every peg of the alphabet confirms all colors, so skip
+-- the scan over the candidates.
 confirmedColors :: Knowledge -> PegSet
-confirmedColors = PegSet.fromList . ConfigSet.commonPegs . candidates
+confirmedColors knowledge
+  | ConfigSet.size remaining == 0 = PegSet.fromList []
+  | arity rules == alphabetSize (alphabet rules) = PegSet.fromList (sort (alphabetPegs (alphabet rules)))
+  | otherwise = PegSet.fromList (ConfigSet.commonPegs remaining)
+  where
+    rules = gameRules knowledge
+    remaining = candidates knowledge
 
 -- Tentative placements restrict the surviving codes without updating the game.
 previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
