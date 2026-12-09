@@ -125,7 +125,10 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           titleRows
             | height >= margin + 5 = [replicate titleIndent ' ' ++ title, engineLabel, ""]
             | otherwise            = [engineLabel | height >= margin + 3]
-          capacity = max 0 (height - margin - length titleRows - 3)
+          -- Below the history: a blank row, the draft, and for feedback a
+          -- blank row and the message. Reserve them all, so that the
+          -- history stays put when feedback appears.
+          capacity = max 0 (height - margin - length titleRows - 4)
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
@@ -138,9 +141,8 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
             | otherwise          = ""
           beforeDraft = titleRows ++ historyRows
           rows = beforeDraft ++
-                 [ formatGridRow column view digits preview
-                 , status
-                 ]
+                 [formatGridRow column view digits preview] ++
+                 (if null status then [] else ["", status])
           moveCursor target = edit digits target "" page
           clearToward move =
             let target = if digits !! cursor == '_' then move cursor else cursor
