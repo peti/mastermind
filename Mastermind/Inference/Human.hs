@@ -360,12 +360,16 @@ collectDeductions :: [Peg] -> Grid -> [HitClue] -> ([Placement], [Placement])
 collectDeductions pegs grid clues = (singles, pairs ++ concatMap spentPlacements clues)
   where
     byPosition = zip [0..] grid
-    byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
+    slotsOf peg = (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ])
+    byPeg = map slotsOf pegs
     -- If slot 2 has only 7 left, fix 7 there. The same follows if slot 2
     -- is the only place where 7 remains, even if it has other candidates.
     singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
            ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
-    pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
+    -- Only pegs known to be present form a hidden pair, but the pair fills
+    -- its two slots, so every other peg leaves them.
+    pairs = pairEliminations byPosition byPosition
+         ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg (map slotsOf (nub (concat grid))))
 
 applyDeductions :: Grid -> [HitClue] -> ([Placement], [Placement]) -> Grid
 applyDeductions grid clues (fixed, ruledOut) =
@@ -388,11 +392,12 @@ leavesEnoughHits placement (HitClue hits cells) =
 -- If slots 2 and 5 both have just {2,7} left, those two slots use up both
 -- colors. Cross 2 and 7 out of every other slot. Reading the grid the other
 -- way, if 2 and 7 occur only in slots 2 and 5, cross out every other color
--- from those two slots.
-pairEliminations :: (Eq a, Eq b) => [(a, [b])] -> [(a, b)]
-pairEliminations rows =
+-- from those two slots. Look for pairs among the first rows and cross out
+-- in the second ones.
+pairEliminations :: (Eq a, Eq b) => [(a, [b])] -> [(a, [b])] -> [(a, b)]
+pairEliminations pairRows rows =
   [ (other, choice)
-  | ((first, [a,b]):rest) <- tails rows
+  | ((first, [a,b]):rest) <- tails pairRows
   , (second, choices) <- rest, choices == [a,b]
   , (other, candidates) <- rows, other /= first, other /= second
   , choice <- candidates, choice == a || choice == b

@@ -1947,7 +1947,7 @@ secret bdfa
 secret bdfc
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  1/4  bc df df bc  colors bcdf
   bdfc  4/4  b d f c  colors bcdf
   solved in 5 rounds
@@ -1982,7 +1982,7 @@ secret bdga
 secret bdgc
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  1/3  b d gh c  colors bcd
   gcdb  0/4  b d g c  colors bcdg
   solved in 5 rounds
@@ -2017,7 +2017,7 @@ secret bdha
 secret bdhc
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  1/3  b d gh c  colors bcd
   gcdb  0/3  b d h c  colors bcdh
   solved in 5 rounds
@@ -3817,7 +3817,7 @@ secret cfda
 secret cfdb
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  1/4  bc df df bc  colors bcdf
   bdfc  0/4  c f d b  colors bcdf
   solved in 5 rounds
@@ -4042,7 +4042,7 @@ secret cgda
 secret cgdb
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  0/3  c gh d b  colors bcd
   gcdb  2/4  c g d b  colors bcdg
   solved in 5 rounds
@@ -4265,7 +4265,7 @@ secret chda
 secret chdb
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/3  bcdefgh acdefgh abdefgh abcefgh  colors -
-  cdea  1/2  bcfgh dfgh dfgh bcfgh  colors bcd
+  cdea  1/2  bc dfgh dfgh bc  colors bcd
   dfbc  0/3  c gh d b  colors bcd
   gcdb  2/3  c h d b  colors bcdh
   solved in 5 rounds
@@ -4971,7 +4971,7 @@ secret dcga
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/2  bcdfgh acdfgh abdfgh abcfgh  colors a
   cdaf  0/3  bdfgh acfgh bdfgh abcgh  colors a
-  dafb  1/2  dgh acgh dgh acgh  colors acd
+  dafb  1/2  dgh ac dgh ac  colors acd
   gdbc  0/3  d c g a  colors acdg
   solved in 5 rounds
 secret dcgb
@@ -5010,7 +5010,7 @@ secret dcha
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/2  bcdfgh acdfgh abdfgh abcfgh  colors a
   cdaf  0/3  bdfgh acfgh bdfgh abcgh  colors a
-  dafb  1/2  dgh acgh dgh acgh  colors acd
+  dafb  1/2  dgh ac dgh ac  colors acd
   gdbc  0/2  d c h a  colors acdh
   solved in 5 rounds
 secret dchb
@@ -6886,7 +6886,7 @@ secret efbg
   abcd  0/1  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  0/2  cdefgh defgh befgh bcfgh  colors e
   cdaf  0/1  defgh efgh befgh bcgh  colors e
-  dafb  0/2  efgh efgh b gh  colors ebf
+  dafb  0/2  ef ef b gh  colors ebf
   gdbc  1/2  ef ef b g  colors befg
   efbg  4/4  e f b g  colors befg
   solved in 6 rounds
@@ -6894,7 +6894,7 @@ secret efbh
   abcd  0/1  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  0/2  cdefgh defgh befgh bcfgh  colors e
   cdaf  0/1  defgh efgh befgh bcgh  colors e
-  dafb  0/2  efgh efgh b gh  colors ebf
+  dafb  0/2  ef ef b gh  colors ebf
   gdbc  1/1  ef ef b h  colors befh
   efbh  4/4  e f b h  colors befh
   solved in 6 rounds
@@ -8454,7 +8454,7 @@ secret febg
   abcd  0/1  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  0/2  cdefgh defgh befgh bcfgh  colors e
   cdaf  0/1  defgh efgh befgh bcgh  colors e
-  dafb  0/2  efgh efgh b gh  colors ebf
+  dafb  0/2  ef ef b gh  colors ebf
   gdbc  1/2  ef ef b g  colors befg
   efbg  2/4  f e b g  colors befg
   solved in 6 rounds
@@ -8462,7 +8462,7 @@ secret febh
   abcd  0/1  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  0/2  cdefgh defgh befgh bcfgh  colors e
   cdaf  0/1  defgh efgh befgh bcgh  colors e
-  dafb  0/2  efgh efgh b gh  colors ebf
+  dafb  0/2  ef ef b gh  colors ebf
   gdbc  1/1  ef ef b h  colors befh
   efbh  2/4  f e b h  colors befh
   solved in 6 rounds
@@ -9171,7 +9171,7 @@ secret gadc
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/2  bcdfgh acdfgh abdfgh abcfgh  colors a
   cdaf  0/3  bdfgh acfgh bdfgh abcgh  colors a
-  dafb  1/2  dgh acgh dgh acgh  colors acd
+  dafb  1/2  dgh ac dgh ac  colors acd
   gdbc  2/3  g a d c  colors acdg
   solved in 5 rounds
 secret gade
@@ -9834,7 +9834,7 @@ secret gdcb
   abcd  1/3  abcdefgh abcdefgh abcdefgh abcdefgh  colors -
   bcde  0/3  acdefgh abdefgh abcefgh abcdfgh  colors -
   cdea  1/2  cfgh bdfgh bcfgh bcdfgh  colors bcd
-  dfbc  0/3  cgh bdgh cgh bdgh  colors bcd
+  dfbc  0/3  cgh bd cgh bd  colors bcd
   gcdb  2/4  g d c b  colors bcdg
   solved in 5 rounds
 secret gdce
@@ -10759,7 +10759,7 @@ secret hadc
   abcd  0/3  bcdefgh acdefgh abdefgh abcefgh  colors -
   bcde  1/2  bcdfgh acdfgh abdfgh abcfgh  colors a
   cdaf  0/3  bdfgh acfgh bdfgh abcgh  colors a
-  dafb  1/2  dgh acgh dgh acgh  colors acd
+  dafb  1/2  dgh ac dgh ac  colors acd
   gdbc  1/2  h a d c  colors acdh
   solved in 5 rounds
 secret hade
@@ -11433,7 +11433,7 @@ secret hdcb
   abcd  1/3  abcdefgh abcdefgh abcdefgh abcdefgh  colors -
   bcde  0/3  acdefgh abdefgh abcefgh abcdfgh  colors -
   cdea  1/2  cfgh bdfgh bcfgh bcdfgh  colors bcd
-  dfbc  0/3  cgh bdgh cgh bdgh  colors bcd
+  dfbc  0/3  cgh bd cgh bd  colors bcd
   gcdb  1/3  h d c b  colors bcdh
   solved in 5 rounds
 secret hdce
