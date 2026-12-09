@@ -143,7 +143,7 @@ makeGuess = do
       (ResolvePositions _, rounds) -> positionGuess (solutionGrid knowledge) rounds
 
 oldestRound :: Round -> History -> Round
-oldestRound = foldl' (\_ roundEntry -> roundEntry)
+oldestRound latest earlier = last (latest : earlier)
 
 -- Compare each new round with all earlier rounds that changed just one
 -- color, regardless of how the pegs were arranged.
