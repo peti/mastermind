@@ -29,14 +29,17 @@ data Options = Options
   , secretCode :: Maybe Config
   }
 
-parseOptions :: [String] -> Either String (Rules, Options)
+-- | 'Nothing' means the user asked for help; the remaining arguments then go
+-- unchecked.
+parseOptions :: [String] -> Either String (Maybe (Rules, Options))
 parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
       options <- foldl (flip ($)) defaults <$> sequence updates
-      rules <- first (++ "\n") (makeAlphabet (alphabetOption options) >>= makeRules (arityOption options))
-      secret <- parseSecret rules operands
-      pure (rules, options { secretCode = secret })
+      if showHelp options then pure Nothing else do
+        rules <- first (++ "\n") (makeAlphabet (alphabetOption options) >>= makeRules (arityOption options))
+        secret <- parseSecret rules operands
+        pure (Just (rules, options { secretCode = secret }))
     (_, _, errors) -> Left (concat errors)
   where
     defaults = Options
@@ -106,8 +109,8 @@ optionDescriptors =
 
 main :: IO ()
 main = do
-  (rules, options) <- getArgs >>= either die pure . parseOptions
-  if showHelp options then putStr helpText else runGame rules options
+  parsed <- getArgs >>= either die pure . parseOptions
+  maybe (putStr helpText) (uncurry runGame) parsed
 
 runGame :: Rules -> Options -> IO ()
 runGame rules options = do
