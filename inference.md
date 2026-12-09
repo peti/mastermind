@@ -72,15 +72,15 @@ disappears from the grid.
 | [Struck color](#struck-color) | An absent peg leaves every slot. | [`settle`](Mastermind/Inference/Human.hs#L84-L96) |
 | [In place or absent](#in-place-or-absent) | A guess has no misplaced pegs: each of its pegs leaves every other slot. | [`refinePositions`](Mastermind/Inference/Human.hs#L331-L339) |
 | [Residual clue](#residual-clue) | A clue drops ruled-out and confirmed placements, leaving an exact count over the rest. | [`reduceClue`](Mastermind/Inference/Human.hs#L298-L318) |
-| [Spent clue](#spent-clue) | A clue has no hits left: its placements are ruled out. | [`clueDeductions`](Mastermind/Inference/Human.hs#L400-L408) |
-| [Full clue](#full-clue) | A clue needs a hit from every placement it has left: all of them are confirmed. | [`clueDeductions`](Mastermind/Inference/Human.hs#L400-L408) |
-| [Starved placement](#starved-placement) | A placement would leave a clue short of hits: it is ruled out. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L380-L385) |
-| [Split count](#split-count) | Two clues share placements and the bounds on the shared hits agree: exact counts for the shared part and for each clue's own. | [`compareClues`](Mastermind/Inference/Human.hs#L440-L466) |
-| [Exclusive swap](#exclusive-swap) | Two clues with equal counts differ in two placements that exclude each other: neither is a hit. | [`compareClues`](Mastermind/Inference/Human.hs#L461-L466) |
-| [Naked single](#naked-single) | A slot has one peg left: that peg leaves every other slot. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L369) |
-| [Hidden single](#hidden-single) | A present peg has one slot left: it goes there. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L369) |
-| [Naked pair](#naked-pair) | Two slots allow only the same two pegs: these pegs leave every other slot. | [`pairEliminations`](Mastermind/Inference/Human.hs#L387-L398) |
-| [Hidden pair](#hidden-pair) | Two present pegs can only go in the same two slots: the other present pegs leave these slots. | [`pairEliminations`](Mastermind/Inference/Human.hs#L387-L398) |
+| [Spent clue](#spent-clue) | A clue has no hits left: its placements are ruled out. | [`spentPlacements`](Mastermind/Inference/Human.hs#L401-L406) |
+| [Full clue](#full-clue) | A clue needs a hit from every placement it has left: all of them are confirmed. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L379-L386) |
+| [Starved placement](#starved-placement) | A placement would leave a clue short of hits: it is ruled out. | [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L379-L386) |
+| [Split count](#split-count) | Two clues share placements and the bounds on the shared hits agree: exact counts for the shared part and for each clue's own. | [`compareClues`](Mastermind/Inference/Human.hs#L438-L464) |
+| [Exclusive swap](#exclusive-swap) | Two clues with equal counts differ in two placements that exclude each other: neither is a hit. | [`compareClues`](Mastermind/Inference/Human.hs#L459-L464) |
+| [Naked single](#naked-single) | A slot has one peg left: that peg leaves every other slot. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L368) |
+| [Hidden single](#hidden-single) | A present peg has one slot left: it goes there. | [`collectDeductions`](Mastermind/Inference/Human.hs#L359-L368) |
+| [Naked pair](#naked-pair) | Two slots allow only the same two pegs: these pegs leave every other slot. | [`pairEliminations`](Mastermind/Inference/Human.hs#L388-L399) |
+| [Hidden pair](#hidden-pair) | Two present pegs can only go in the same two slots: the other present pegs leave these slots. | [`pairEliminations`](Mastermind/Inference/Human.hs#L388-L399) |
 | [Contradiction](#contradiction) | No code fits the grid and the clues. | [`refinePositions`](Mastermind/Inference/Human.hs#L345-L356) |
 | [Determined code](#determined-code) | Every slot has one peg left: the code is known. | [`unambiguous`](Mastermind/Types.hs#L32-L38) |
 
@@ -335,8 +335,8 @@ A clue without hits left rules out all of its placements. The simplest case
 is a guess without pegs in place: none of its pegs is where the guess put
 it.
 
-Drawn by [`clueDeductions`](Mastermind/Inference/Human.hs#L400-L408),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L371-L378).
+Drawn by [`spentPlacements`](Mastermind/Inference/Human.hs#L401-L406),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L370-L377).
 
 Example, secret 21453:
 
@@ -351,10 +351,12 @@ the peg that the guess put there.
 
 A clue that needs a hit from every placement it has left confirms all of
 them. A confirmed placement settles its slot, and its peg leaves every other
-slot.
+slot. This is a special case of a [starved placement](#starved-placement):
+any peg that would block one of these placements leaves the clue short of
+hits.
 
-Drawn by [`clueDeductions`](Mastermind/Inference/Human.hs#L400-L408),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L371-L378).
+Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L379-L386),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L370-L377).
 
 Example, secret 21453:
 
@@ -374,8 +376,8 @@ slot blocks every placement of the clue in the same slot with another peg,
 and every placement of the same peg in another slot. If fewer placements
 than the clue needs stay unblocked, the placement is impossible.
 
-Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L380-L385),
-applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L371-L378).
+Drawn by [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L379-L386),
+applied by [`applyDeductions`](Mastermind/Inference/Human.hs#L370-L377).
 
 Example, secret 21034:
 
@@ -398,8 +400,8 @@ exact counts: one for the shared placements and one for its own. The engine
 compares every pair of clues, including derived ones, until no new clue
 appears, and every rule that works on clues also uses the derived ones.
 
-Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L440-L466), called
-by [`expandClues`](Mastermind/Inference/Human.hs#L410-L438).
+Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L438-L464), called
+by [`expandClues`](Mastermind/Inference/Human.hs#L408-L436).
 
 Example, secret 12435:
 
@@ -426,7 +428,7 @@ placements exclude each other: they put different pegs in the same slot, or
 the same peg in different slots. Because the counts are equal, either both
 placements are hits or neither is. They cannot both be, so neither is.
 
-Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L461-L466).
+Drawn by [`compareClues`](Mastermind/Inference/Human.hs#L459-L464).
 
 Example, secret 03786:
 
@@ -481,7 +483,7 @@ leave that slot.
 If two slots allow the same two pegs and nothing else, these slots use up
 both pegs, and the two pegs leave every other slot.
 
-Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L387-L398),
+Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L388-L399),
 reading the grid by slot, called by
 [`collectDeductions`](Mastermind/Inference/Human.hs#L368).
 
@@ -501,7 +503,7 @@ leaves slot 5.
 If two present pegs can only go in the same two slots, these slots hold
 them, and every other present peg leaves the two slots.
 
-Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L387-L398),
+Drawn by [`pairEliminations`](Mastermind/Inference/Human.hs#L388-L399),
 reading the grid by peg, called by
 [`collectDeductions`](Mastermind/Inference/Human.hs#L368).
 
@@ -592,16 +594,10 @@ conclusions:
 
 ## Notes
 
-- Two rules never draw a conclusion that no other rule draws:
-  - The full clue case of
-    [`clueDeductions`](Mastermind/Inference/Human.hs#L407). For a clue that
-    needs every placement it has left,
-    [`leavesEnoughHits`](Mastermind/Inference/Human.hs#L380-L385) keeps only
-    the pegs that are compatible with all of these placements, which is
-    exactly what confirming them does.
-  - Last colors. Once only as many pegs are not absent as there are
-    positions, removing any one of them leaves too few pegs for the slots,
-    so the indispensable color rule marks all of them present as well.
+- Last colors never draws a conclusion that no other rule draws. Once only
+  as many pegs are not absent as there are positions, removing any one of
+  them leaves too few pegs for the slots, so the indispensable color rule
+  marks all of them present as well.
 - A hidden pair fills its two slots, but it removes only the other
   *present* pegs from them. While the colors are still being discovered,
   unknown pegs stay. With pegs 0 to 5 in four positions and the secret

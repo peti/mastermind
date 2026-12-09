@@ -357,7 +357,7 @@ refinePositions required hst initialGrid = refine restrictedGrid (map guessClue 
     partialLimit = 200
 
 collectDeductions :: [Peg] -> Grid -> [HitClue] -> ([Placement], [Placement])
-collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
+collectDeductions pegs grid clues = (singles, pairs ++ concatMap spentPlacements clues)
   where
     byPosition = zip [0..] grid
     byPeg = [ (peg, [ pos | (pos, choices) <- byPosition, peg `elem` choices ]) | peg <- pegs ]
@@ -366,7 +366,6 @@ collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat ex
     singles = [ (pos, peg) | (pos, [peg]) <- byPosition ]
            ++ [ (pos, peg) | (peg, [pos]) <- byPeg ]
     pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
-    (locks, exclusions) = unzip (map clueDeductions clues)
 
 applyDeductions :: Grid -> [HitClue] -> ([Placement], [Placement]) -> Grid
 applyDeductions grid clues (fixed, ruledOut) =
@@ -379,7 +378,9 @@ applyDeductions grid clues (fixed, ruledOut) =
 
 -- If exactly one of 2 in slot 1 and 7 in slot 3 must hit, 7 cannot go in
 -- slot 1. It would take the slot needed by 2 and the color needed by slot 3,
--- leaving zero possible hits in the clue.
+-- leaving zero possible hits in the clue. A clue that needs every placement
+-- it has left keeps only the pegs compatible with all of them, which
+-- confirms those placements.
 leavesEnoughHits :: Placement -> HitClue -> Bool
 leavesEnoughHits placement (HitClue hits cells) =
   length (filter (compatible placement) cells) >= hits
@@ -398,14 +399,11 @@ pairEliminations rows =
   ]
 
 -- If a guess already has all its hits, cross out its remaining placements.
--- If it still needs two hits and only two placements remain, confirm both.
--- These rules also handle a fresh zero-hit guess or a guess with every
--- matching color in its correct slot.
-clueDeductions :: HitClue -> ([Placement], [Placement])
-clueDeductions (HitClue hits cells)
-  | hits == 0            = ([], cells)
-  | hits == length cells = (cells, [])
-  | otherwise           = ([], [])
+-- This also handles a fresh zero-hit guess.
+spentPlacements :: HitClue -> [Placement]
+spentPlacements (HitClue hits cells)
+  | hits == 0 = cells
+  | otherwise = []
 
 -- Keep exact counts we infer so they can be compared with later clues.
 -- For example, two hits among A, B, C, D and one among A, B give a new
