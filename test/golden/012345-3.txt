@@ -49,13 +49,13 @@ secret 034
   012  1/1  0345 1345 2345  colors -
   123  0/1  0345 1345 245  colors -
   230  1/2  0 3 45  colors 03
-  241  0/1  0 3 4  colors 034
+  421  0/1  0 3 4  colors 034
   solved in 4 rounds
 secret 035
   012  1/1  0345 1345 2345  colors -
   123  0/1  0345 1345 245  colors -
   230  1/2  0 3 45  colors 03
-  241  0/0  0 3 5  colors 035
+  421  0/0  0 3 5  colors 035
   solved in 4 rounds
 secret 041
   012  1/2  012345 012345 012345  colors -
@@ -134,13 +134,13 @@ secret 124
   012  0/2  12345 02345 01345  colors -
   123  2/2  145 0245 0345  colors -
   230  0/1  1 2 45  colors 12
-  241  0/3  1 2 4  colors 124
+  421  1/3  1 2 4  colors 124
   solved in 4 rounds
 secret 125
   012  0/2  12345 02345 01345  colors -
   123  2/2  145 0245 0345  colors -
   230  0/1  1 2 45  colors 12
-  241  0/2  1 2 5  colors 125
+  421  1/2  1 2 5  colors 125
   solved in 4 rounds
 secret 130
   012  0/2  12345 02345 01345  colors -
@@ -173,7 +173,7 @@ secret 142
   012  1/2  012345 012345 012345  colors -
   123  1/2  012345 012345 012345  colors -
   230  0/1  1 45 2  colors 12
-  241  1/3  1 4 2  colors 124
+  421  0/3  1 4 2  colors 124
   solved in 4 rounds
 secret 143
   012  0/1  12345 02345 01345  colors -
@@ -196,7 +196,7 @@ secret 152
   012  1/2  012345 012345 012345  colors -
   123  1/2  012345 012345 012345  colors -
   230  0/1  1 45 2  colors 12
-  241  0/2  1 5 2  colors 125
+  421  0/2  1 5 2  colors 125
   solved in 4 rounds
 secret 153
   012  0/1  12345 02345 01345  colors -
@@ -244,13 +244,13 @@ secret 214
   012  1/2  012345 012345 012345  colors -
   123  0/2  02345 01345 01245  colors -
   230  1/1  2 1 45  colors 12
-  241  1/3  2 1 4  colors 124
+  421  0/3  2 1 4  colors 124
   solved in 4 rounds
 secret 215
   012  1/2  012345 012345 012345  colors -
   123  0/2  02345 01345 01245  colors -
   230  1/1  2 1 45  colors 12
-  241  1/2  2 1 5  colors 125
+  421  0/2  2 1 5  colors 125
   solved in 4 rounds
 secret 230
   012  0/2  12345 02345 01345  colors -
@@ -281,7 +281,7 @@ secret 241
   012  0/2  12345 02345 01345  colors -
   123  0/2  2345 0345 0145  colors -
   230  1/1  2 45 1  colors 12
-  241  3/3  2 4 1  colors 124
+  421  1/3  2 4 1  colors 124
   solved in 4 rounds
 secret 243
   012  0/1  12345 02345 01345  colors -
@@ -306,7 +306,7 @@ secret 251
   012  0/2  12345 02345 01345  colors -
   123  0/2  2345 0345 0145  colors -
   230  1/1  2 45 1  colors 12
-  241  2/2  2 5 1  colors 125
+  421  1/2  2 5 1  colors 125
   solved in 4 rounds
 secret 253
   012  0/1  12345 02345 01345  colors -
@@ -335,13 +335,13 @@ secret 304
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  0/2  3 0 45  colors 03
-  241  0/1  3 0 4  colors 034
+  421  0/1  3 0 4  colors 034
   solved in 4 rounds
 secret 305
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  0/2  3 0 45  colors 03
-  241  0/0  3 0 5  colors 035
+  421  0/0  3 0 5  colors 035
   solved in 4 rounds
 secret 310
   012  1/2  012345 012345 012345  colors -
@@ -392,7 +392,7 @@ secret 340
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  1/2  3 45 0  colors 03
-  241  1/1  3 4 0  colors 034
+  421  0/1  3 4 0  colors 034
   solved in 4 rounds
 secret 341
   012  0/1  12345 02345 01345  colors -
@@ -414,7 +414,7 @@ secret 350
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  1/2  3 45 0  colors 03
-  241  0/0  3 5 0  colors 035
+  421  0/0  3 5 0  colors 035
   solved in 4 rounds
 secret 351
   012  0/1  12345 02345 01345  colors -
@@ -449,7 +449,7 @@ secret 403
   012  0/1  12345 02345 01345  colors -
   123  1/1  145 0245 0345  colors -
   230  0/2  45 0 3  colors 03
-  241  0/1  4 0 3  colors 034
+  421  1/1  4 0 3  colors 034
   solved in 4 rounds
 secret 405
   012  0/1  12345 02345 01345  colors -
@@ -466,7 +466,7 @@ secret 412
   012  2/2  0345 1345 2345  colors -
   123  0/2  0345 1345 245  colors -
   230  0/1  45 1 2  colors 12
-  241  0/3  4 1 2  colors 124
+  421  1/3  4 1 2  colors 124
   solved in 4 rounds
 secret 413
   012  1/1  0345 1345 2345  colors -
@@ -488,7 +488,7 @@ secret 421
   012  0/2  12345 02345 01345  colors -
   123  1/2  12345 02345 01345  colors -
   230  0/1  45 2 1  colors 12
-  241  1/3  4 2 1  colors 124
+  421  3/3  4 2 1  colors 124
   solved in 4 rounds
 secret 423
   012  0/1  12345 02345 01345  colors -
@@ -506,7 +506,7 @@ secret 430
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  2/2  45 3 0  colors 03
-  241  0/1  4 3 0  colors 034
+  421  1/1  4 3 0  colors 034
   solved in 4 rounds
 secret 431
   012  0/1  12345 02345 01345  colors -
@@ -565,7 +565,7 @@ secret 503
   012  0/1  12345 02345 01345  colors -
   123  1/1  145 0245 0345  colors -
   230  0/2  45 0 3  colors 03
-  241  0/0  5 0 3  colors 035
+  421  0/0  5 0 3  colors 035
   solved in 4 rounds
 secret 504
   012  0/1  12345 02345 01345  colors -
@@ -584,7 +584,7 @@ secret 512
   012  2/2  0345 1345 2345  colors -
   123  0/2  0345 1345 245  colors -
   230  0/1  45 1 2  colors 12
-  241  0/2  5 1 2  colors 125
+  421  0/2  5 1 2  colors 125
   solved in 4 rounds
 secret 513
   012  1/1  0345 1345 2345  colors -
@@ -607,7 +607,7 @@ secret 521
   012  0/2  12345 02345 01345  colors -
   123  1/2  12345 02345 01345  colors -
   230  0/1  45 2 1  colors 12
-  241  1/2  5 2 1  colors 125
+  421  2/2  5 2 1  colors 125
   solved in 4 rounds
 secret 523
   012  0/1  12345 02345 01345  colors -
@@ -626,7 +626,7 @@ secret 530
   012  0/1  12345 02345 01345  colors -
   123  0/1  2345 0345 0145  colors -
   230  2/2  45 3 0  colors 03
-  241  0/0  5 3 0  colors 035
+  421  0/0  5 3 0  colors 035
   solved in 4 rounds
 secret 531
   012  0/1  12345 02345 01345  colors -

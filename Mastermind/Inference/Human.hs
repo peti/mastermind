@@ -2,9 +2,7 @@ module Mastermind.Inference.Human (module Mastermind.Inference.Human, unambiguou
 
 import Control.Monad.State.Strict (State, get, put)
 import Data.List
-import Control.Monad (foldM)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
-import Data.Ord (comparing)
 import Mastermind.Types
 import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
@@ -106,16 +104,20 @@ learnFromGrid pegs grid colors
 fillable :: Grid -> Bool
 fillable = isJust . matching
 
--- Give every position a different peg from its cell, if possible. Match
--- the positions one at a time, moving earlier positions to other pegs
--- along an augmenting path when needed. Within a cell, prefer the pegs
--- listed first.
+-- Give every position a different peg from its cell, if possible.
 matching :: Grid -> Maybe [Peg]
-matching grid = do
-  owners <- foldM place [] (zip [0 :: Int ..] grid)
-  pure [ peg | pos <- [0 .. length grid - 1], (peg, owner) <- owners, owner == pos ]
+matching grid = traverse (`lookup` assignment) [0 .. length grid - 1]
+  where assignment = [ (pos, peg) | (peg, pos) <- maximumMatching grid ]
+
+-- Give as many positions as possible a different peg from their cell, as
+-- pairs of peg and position. Match the positions one at a time, moving
+-- earlier positions to other pegs along an augmenting path when needed, and
+-- skip a position that no such path reaches. Within a cell, prefer the pegs
+-- listed first.
+maximumMatching :: Grid -> [(Peg, Int)]
+maximumMatching grid = foldl' place [] (zip [0 :: Int ..] grid)
   where
-    place owners (pos, choices) = fst (assign owners [] pos choices)
+    place owners (pos, choices) = fromMaybe owners (fst (assign owners [] pos choices))
     -- owners maps every taken peg to its position. Return the new owners if
     -- pos gets a peg, and the pegs visited on the way.
     assign owners visited pos = tryPegs visited
@@ -226,7 +228,9 @@ colorGuess rules colors latest earlier = case chooseSwap of
       ([], []) -> Nothing
 
 -- Prefer rotating the latest guess left, unless another arrangement tries
--- more previously unseen peg-position pairs.
+-- more previously unseen peg-position pairs. The arrangement with the most
+-- unseen pairs is a maximum matching between the positions and the pegs not
+-- yet tried there; the unmatched positions take the remaining pegs.
 arrangeGuess :: Guess -> [[Peg]] -> [Peg] -> Guess
 arrangeGuess previous tried pegs
   | preferredRepeats == 0 || preferredRepeats <= repeats best = unsafeToConfig preferred
@@ -237,7 +241,11 @@ arrangeGuess previous tried pegs
     preferred = [ fromMaybe peg (lookup peg replacements) | peg <- rotated ]
     repeats = length . filter id . zipWith (flip elem) tried
     preferredRepeats = repeats preferred
-    best = minimumBy (comparing repeats) (permutations pegs)
+    owners = maximumMatching [ (peg : delete peg pegs) \\ slot | (peg, slot) <- zip preferred tried ]
+    fill (spare, chosen) pos = case [ peg | (peg, owner) <- owners, owner == pos ] of
+      peg : _ -> (spare, peg : chosen)
+      []      -> (drop 1 spare, take 1 spare ++ chosen)
+    best = reverse (snd (foldl' fill (pegs \\ map fst owners, []) [0 .. length tried - 1]))
 
 -- Follow the grid slot by slot, using each color at most once. Take the
 -- first legal order we have not played, so repeated suggestions make progress
