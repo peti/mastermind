@@ -3,12 +3,14 @@ module Mastermind.Terminal (Terminal, ScoredRound, formatRound, withTerminal, re
 import Control.Exception (AsyncException(UserInterrupt), bracket, throwIO, try)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (elemIndex, intercalate, nub, sort)
+import Data.Either (isRight, rights)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Graphics.Vty as Vty
 import Graphics.Vty (Event(..), Key(..), Modifier(..))
 import Graphics.Vty.Platform.Unix (mkVty)
 import Mastermind.Inference (Engine(..), EngineViews, Knowledge, candidateCount, completeGuess, forEngine, makeGuess, previewPositions, solutions)
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import qualified System.Console.Terminfo as Terminfo
 import System.Environment (lookupEnv)
 import System.IO (hIsTerminalDevice, stdin, stdout)
@@ -27,20 +29,20 @@ data ViewSettings = ViewSettings
 data Terminal = Terminal Vty.Vty (IORef ViewSettings)
 
 formatRound :: Rules -> Engine -> ScoredRound -> String
-formatRound rules engine = formatRoundWith (gridColumn rules) engine Positions fromConfig
+formatRound rules engine = formatRoundWith (gridColumn rules) engine Positions (showPegs . fromConfig)
 
 formatRoundWith :: Int -> Engine -> GridView -> (Guess -> String) -> ScoredRound -> String
 formatRoundWith column engine view showGuess ((guess, score), grids) =
   formatGridRow column view (printf "%s    %d / %d" (showGuess guess) (nPos score) (nPegs score)) (forEngine engine grids)
 
-maskWrongPegs :: PegSet -> Guess -> String
-maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then peg else '_') . fromConfig
+maskWrongPegs :: [Peg] -> Guess -> String
+maskWrongPegs pegs = map (\peg -> if peg `elem` pegs then showPeg peg else '_') . fromConfig
 
 gridColumn :: Rules -> Int
 gridColumn rules = max 18 (guessWidth + scoreWidth + 2)
   where
     positions = arity rules
-    guessWidth = positions * maximum (1 : map (displayWidth . pure) (alphabet rules))
+    guessWidth = positions * maximum (1 : map (displayWidth . pure) (showAlphabet (alphabet rules)))
     scoreWidth = displayWidth (printf "    %d / %d" positions positions)
 
 displayWidth :: String -> Int
@@ -50,10 +52,10 @@ formatGridRow :: Int -> GridView -> String -> PositionGrid -> String
 formatGridRow column view label grid = label ++ replicate (column - displayWidth label) ' ' ++ shown
   where
     shown = case view of
-      Positions -> intercalate "  " (map showPegs grid)
-      Colors    -> showPegs (sort (nub (concat grid)))
-    showPegs [] = "-"
-    showPegs pegs = pegs
+      Positions -> intercalate "  " (map (showChoices . PegSet.toList) grid)
+      Colors    -> showChoices (sort (nub (concatMap PegSet.toList grid)))
+    showChoices [] = "-"
+    showChoices pegs = showPegs pegs
 
 withTerminal :: Engine -> Bool -> (Terminal -> IO a) -> IO (Maybe a)
 withTerminal initialEngine initiallyHide action = do
@@ -98,8 +100,9 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
     exactCount = candidateCount knowledge
     initialDigits = map (fillDigit '_') (forEngine Human grids)
     initialCursor = fromMaybe 0 (elemIndex '_' initialDigits)
-    fillDigit '_' [peg] = peg
-    fillDigit digit _   = digit
+    fillDigit digit cell = case (digit, PegSet.toList cell) of
+      ('_', [peg]) -> showPeg peg
+      _            -> digit
 
     edit = editDraft False
 
@@ -109,8 +112,8 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
       let engine = selectedEngine settings
           view = gridView settings
           grid = forEngine engine grids
-          knownColors = nub (concat grid)
-          assumed = assumePlacements digits grid
+          knownColors = nub (concatMap PegSet.toList grid)
+          assumed = assumePlacements (alphabet rules) digits grid
           inferred = previewPositions engine knowledge assumed
           preview = fromMaybe assumed inferred
           margin = 1
@@ -118,7 +121,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           titleIndent = max 0 ((width - length title) `div` 2 - margin)
           engineLabel = replicate column ' ' ++ case engine of
             Human      -> "Human Inference"
-            Exhaustive -> printf "Exhaustive Search (%d remaining)" exactCount
+            Exhaustive -> printf "Exhaustive Search (%s remaining)" (groupDigits exactCount)
           titleRows
             | height >= margin + 5 = [replicate titleIndent ' ' ++ title, engineLabel, ""]
             | otherwise            = [engineLabel | height >= margin + 3]
@@ -126,7 +129,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
           maxOffset = max 0 (length scored - capacity)
           page = min maxOffset offset
           visible = reverse (take capacity (drop page scored))
-          showGuess = if hideWrongPegs settings then maskWrongPegs knownColors else fromConfig
+          showGuess = if hideWrongPegs settings then maskWrongPegs knownColors else showPegs . fromConfig
           historyRows = map (formatRoundWith column engine view showGuess) visible
                         ++ ["" | not (null visible)]
           status
@@ -171,17 +174,17 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
         EvKey (KChar 'u') [MCtrl] -> edit initialDigits initialCursor "" page
         EvKey (KChar 'g') [MCtrl] -> do
           guess <- makeGuess engine knowledge
-          edit (fromConfig guess) cursor "" page
+          edit (showPegs (fromConfig guess)) cursor "" page
         EvKey (KChar 'a') [MCtrl] -> moveCursor 0
         EvKey (KChar 'e') [MCtrl] -> moveCursor lastSlot
         EvKey (KChar '\t') [] -> case inferred of
           Just inferredGrid
             | afterTab -> do
                 completion <- completeGuess engine knowledge inferredGrid
-                edit (maybe digits fromConfig completion) cursor "" page
+                edit (maybe digits (showPegs . fromConfig) completion) cursor "" page
             | otherwise -> editDraft True (zipWith fillDigit digits inferredGrid) cursor "" page
           Nothing -> edit digits cursor message page
-        EvKey KEnter [] -> case toConfig' rules digits of
+        EvKey KEnter [] -> case parseConfig rules digits of
           Left _ | '_' `elem` digits -> edit digits cursor "Fill every slot before submitting." page
           Left reason -> edit digits cursor reason page
           Right guess -> pure (Just guess)
@@ -193,7 +196,7 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
         EvKey KPageDown [] -> edit digits cursor message (max 0 (page - capacity))
         EvKey KBS [] -> clearToward previous
         EvKey key [] | key == KDel || key == KChar ' ' -> clearToward next
-        EvKey (KChar digit) [] | digit `elem` alphabet rules -> edit (replace cursor digit digits) (next cursor) "" page
+        EvKey (KChar digit) [] | isRight (makePeg (alphabet rules) digit) -> edit (replace cursor digit digits) (next cursor) "" page
         EvResize _ _ -> editDraft afterTab digits cursor message page
         _ -> edit digits cursor message page
 
@@ -206,9 +209,17 @@ readGuess rules (Terminal terminal selectedView) showHints scored knowledge = ed
 
 -- Apply the entered placements to a fresh copy of the scored grid.
 -- A tentative peg occupies its slot and is unavailable in every other slot.
-assumePlacements :: String -> PositionGrid -> PositionGrid
-assumePlacements digits grid =
-  [ [ peg | peg <- choices, all (compatible (pos, peg)) assumptions ]
+-- Separate the digits of a non-negative count into groups of three, as in
+-- 17,297,280.
+groupDigits :: Int -> String
+groupDigits n = reverse (intercalate "," (chunks (reverse (show n))))
+  where
+    chunks [] = []
+    chunks digits = take 3 digits : chunks (drop 3 digits)
+
+assumePlacements :: Alphabet -> String -> PositionGrid -> PositionGrid
+assumePlacements pegs digits grid =
+  [ PegSet.fromList [ peg | peg <- PegSet.toList choices, all (compatible (pos, peg)) assumptions ]
   | (pos, choices) <- zip [0..] grid ]
   where
-    assumptions = [ (pos, peg) | (pos, peg) <- zip [0..] digits, peg /= '_' ]
+    assumptions = [ (pos, peg) | (pos, digit) <- zip [0..] digits, peg <- rights [makePeg pegs digit] ]

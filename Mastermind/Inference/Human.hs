@@ -5,43 +5,59 @@ import Data.List
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (comparing)
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
 
 data Knowledge = Knowledge
   { gameRules :: Rules
   , history :: History
-  , solutions :: PositionGrid
+  , solutionGrid :: Grid
   , phase :: Phase
   }
   deriving (Show)
 
-data Phase = DiscoverColors ColorKnowledge | ResolvePositions PegSet
+data Phase = DiscoverColors ColorKnowledge | ResolvePositions [Peg]
   deriving (Show)
 
 data ColorKnowledge = ColorKnowledge
-  { present :: PegSet
-  , absent :: PegSet
+  { present :: [Peg]
+  , absent :: [Peg]
   , equivalent :: [(Peg, Peg)]
   }
   deriving (Eq, Show)
 
 type InferenceEngine = State Knowledge
 
+-- The engine works on plain lists and converts only at its interface.
+type Grid = [[Peg]]
+
+toGrid :: PositionGrid -> Grid
+toGrid = map PegSet.toList
+
+fromGrid :: Grid -> PositionGrid
+fromGrid = map PegSet.fromList
+
+solutions :: Knowledge -> PositionGrid
+solutions = fromGrid . solutionGrid
+
 initialKnowledge :: Rules -> Knowledge
 initialKnowledge rules = Knowledge rules [] (replicate (arity rules) pegs) initialPhase
   where
-    pegs = alphabet rules
+    pegs = alphabetPegs (alphabet rules)
     initialPhase
       | arity rules == length pegs = ResolvePositions (sort pegs)
       | otherwise = DiscoverColors (ColorKnowledge [] [] [])
 
 confirmedColors :: Knowledge -> PegSet
-confirmedColors knowledge = case phase knowledge of
+confirmedColors = PegSet.fromList . knownColors
+
+knownColors :: Knowledge -> [Peg]
+knownColors knowledge = case phase knowledge of
   DiscoverColors partial -> present partial
   ResolvePositions pegs -> pegs
 
 previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
-previewPositions knowledge = refinePositions (confirmedColors knowledge) (history knowledge)
+previewPositions knowledge = fmap fromGrid . refinePositions (knownColors knowledge) (history knowledge) . toGrid
 
 -- Consume the guess that was actually played and update both the color
 -- knowledge and the positions allowed by all scored rounds.
@@ -60,10 +76,10 @@ newRound entry = do
         resolved -> resolved
       grid = case nextPhase of
         DiscoverColors colors ->
-          inferPositionsWith (arity rules) (present colors) (alphabet rules \\ absent colors) rounds
+          inferPositionsWith (arity rules) (present colors) (alphabetPegs (alphabet rules) \\ absent colors) rounds
         ResolvePositions pegs -> inferPositionsWith (arity rules) pegs pegs rounds
   put (Knowledge rules rounds grid nextPhase)
-  pure grid
+  pure (fromGrid grid)
 
 -- Choosing a guess leaves Knowledge unchanged, so a manual player can
 -- ignore a suggestion. The first guess starts the color search.
@@ -74,9 +90,9 @@ makeGuess = do
   pure $ case unambiguous rules (solutions knowledge) of
     Just config -> config
     Nothing -> case (phase knowledge, history knowledge) of
-      (DiscoverColors _, []) -> Config (take (arity rules) (alphabet rules))
+      (DiscoverColors _, []) -> unsafeToConfig (take (arity rules) (alphabetPegs (alphabet rules)))
       (DiscoverColors colors, latest:earlier) -> colorGuess rules colors latest earlier
-      (ResolvePositions _, rounds) -> positionGuess (solutions knowledge) rounds
+      (ResolvePositions _, rounds) -> positionGuess (solutionGrid knowledge) rounds
 
 oldestRound :: Round -> History -> Round
 oldestRound = foldl' (\_ roundEntry -> roundEntry)
@@ -97,7 +113,7 @@ learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap in
           _  -> colors
         _ -> colors
 
-    counts = (alphabet rules, arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
+    counts = (alphabetPegs (alphabet rules), arity rules) : [ (fromConfig played, nPegs feedback) | (played, feedback) <- (guess, score) : earlier ]
     refine colors
       | updated == colors = colors
       | otherwise         = refine updated
@@ -105,7 +121,7 @@ learnColors rules (guess, score) earlier initial = refine (foldl' observeSwap in
         counted = foldl' learnFromCount colors counts
         updated = foldl' propagateTie counted (equivalent colors)
 
-markColors :: PegSet -> PegSet -> ColorKnowledge -> ColorKnowledge
+markColors :: [Peg] -> [Peg] -> ColorKnowledge -> ColorKnowledge
 markColors correct wrong colors = colors
   { present = present colors `union` correct
   , absent = absent colors `union` wrong
@@ -113,7 +129,7 @@ markColors correct wrong colors = colors
 
 -- If a guess still needs no colors, its unresolved digits are absent.
 -- If it needs every unresolved digit, they are all present.
-learnFromCount :: ColorKnowledge -> (PegSet, Int) -> ColorKnowledge
+learnFromCount :: ColorKnowledge -> ([Peg], Int) -> ColorKnowledge
 learnFromCount colors (pegs, count)
   | needed == 0                = markColors [] unresolved colors
   | needed == length unresolved = markColors unresolved [] colors
@@ -145,8 +161,8 @@ colorGuess rules colors latest earlier = case chooseSwap of
   Nothing -> error "makeGuess: inconsistent color clues"
   where
     inside = fromConfig (fst (oldestRound latest earlier))
-    outside = alphabet rules \\ inside
-    unknown = alphabet rules \\ (present colors ++ absent colors)
+    outside = alphabetPegs (alphabet rules) \\ inside
+    unknown = alphabetPegs (alphabet rules) \\ (present colors ++ absent colors)
     tried = foldl' (\slots (guess, _) -> zipWith union slots (map pure (fromConfig guess)))
                    (replicate (arity rules) []) (latest : earlier)
     -- Keep testing the same replacement after a tie, using a fresh peg
@@ -160,10 +176,10 @@ colorGuess rules colors latest earlier = case chooseSwap of
 
 -- Prefer rotating the latest guess left, unless another arrangement tries
 -- more previously unseen peg-position pairs.
-arrangeGuess :: Guess -> [PegSet] -> PegSet -> Guess
+arrangeGuess :: Guess -> [[Peg]] -> [Peg] -> Guess
 arrangeGuess previous tried pegs
-  | preferredRepeats == 0 || preferredRepeats <= repeats best = Config preferred
-  | otherwise = Config best
+  | preferredRepeats == 0 || preferredRepeats <= repeats best = unsafeToConfig preferred
+  | otherwise = unsafeToConfig best
   where
     rotated = drop 1 (fromConfig previous) ++ take 1 (fromConfig previous)
     replacements = zip (rotated \\ pegs) (pegs \\ rotated)
@@ -175,17 +191,17 @@ arrangeGuess previous tried pegs
 -- Follow the grid slot by slot, using each color at most once. Take the
 -- first legal order we have not played, so repeated suggestions make progress
 -- even when feedback leaves the grid unchanged.
-positionGuess :: PositionGrid -> History -> Guess
+positionGuess :: Grid -> History -> Guess
 positionGuess grid rounds = case find (`notElem` played) (arrangements grid) of
-  Just pegs -> Config pegs
+  Just pegs -> unsafeToConfig pegs
   Nothing   -> error "makeGuess: no untried guess fits the position grid"
   where
     played = map (fromConfig . fst) rounds
 -- Try the live grid in a random order and stop at the first fitting code.
 completeGuess :: PositionGrid -> IO (Maybe Guess)
 completeGuess grid = do
-  shuffled <- traverse shuffle grid
-  pure (Config <$> listToMaybe (arrangements shuffled))
+  shuffled <- traverse shuffle (toGrid grid)
+  pure (unsafeToConfig <$> listToMaybe (arrangements shuffled))
   where
     shuffle [] = pure []
     shuffle choices = do
@@ -193,7 +209,7 @@ completeGuess grid = do
       let peg = choices !! index
       (peg :) <$> shuffle (delete peg choices)
 
-arrangements :: PositionGrid -> [[Peg]]
+arrangements :: Grid -> [[Peg]]
 arrangements [] = [[]]
 arrangements (choices:rest) =
   [ peg : suffix | peg <- choices, suffix <- arrangements (map (delete peg) rest) ]
@@ -203,7 +219,7 @@ data HitClue = HitClue { hitsNeeded :: Int
                        }
   deriving (Eq)
 
-remainingHits :: PositionGrid -> Round -> Int
+remainingHits :: Grid -> Round -> Int
 remainingHits grid = hitsNeeded . reduceClue grid . guessClue
 
 guessClue :: Round -> HitClue
@@ -220,7 +236,7 @@ guessClue (guess, feedback) = HitClue (nPos feedback) (zip [0..] (fromConfig gue
 -- The first row fixes 4 in slot 1. Cross out 4 in slot 4 in the second row.
 -- That row still needs one hit, so its only remaining candidate, 3 in slot 3,
 -- must be correct.
-reduceClue :: PositionGrid -> HitClue -> HitClue
+reduceClue :: Grid -> HitClue -> HitClue
 reduceClue grid = reduce
   where
     slots = zip [0..] grid
@@ -233,13 +249,13 @@ reduceClue grid = reduce
 
 -- Before all colors are known, a slot may include optional colors. Only
 -- confirmed colors are required to appear somewhere in the grid.
-inferPositionsWith :: Int -> PegSet -> PegSet -> History -> PositionGrid
+inferPositionsWith :: Int -> [Peg] -> [Peg] -> History -> Grid
 inferPositionsWith positions required candidates hst =
   fromMaybe (replicate positions []) (refinePositions required hst (replicate positions candidates))
 
 -- Start from an existing grid to test tentative placements against the
 -- same clues. A tentative grid can contradict the feedback.
-refinePositions :: PegSet -> History -> PositionGrid -> Maybe PositionGrid
+refinePositions :: [Peg] -> History -> Grid -> Maybe Grid
 refinePositions required hst initialGrid = refine restrictedGrid (map guessClue hst)
   where
     -- If every correct color was a positional hit, each guessed peg is
@@ -264,7 +280,7 @@ refinePositions required hst initialGrid = refine restrictedGrid (map guessClue 
         nextGrid = applyDeductions grid clues deductions
     impossible (HitClue hits cells) = hits < 0 || hits > length cells
 
-collectDeductions :: PegSet -> PositionGrid -> [HitClue] -> ([Placement], [Placement])
+collectDeductions :: [Peg] -> Grid -> [HitClue] -> ([Placement], [Placement])
 collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat exclusions)
   where
     byPosition = zip [0..] grid
@@ -276,7 +292,7 @@ collectDeductions pegs grid clues = (singles ++ concat locks, pairs ++ concat ex
     pairs = pairEliminations byPosition ++ map (\(peg, pos) -> (pos, peg)) (pairEliminations byPeg)
     (locks, exclusions) = unzip (map clueDeductions clues)
 
-applyDeductions :: PositionGrid -> [HitClue] -> ([Placement], [Placement]) -> PositionGrid
+applyDeductions :: Grid -> [HitClue] -> ([Placement], [Placement]) -> Grid
 applyDeductions grid clues (fixed, ruledOut) =
   [ [ peg | peg <- choices
           , let placement = (pos, peg)

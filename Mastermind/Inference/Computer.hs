@@ -15,26 +15,21 @@ module Mastermind.Inference.Computer
   , validConfigs
   ) where
 
-import Combinatorics (variate)
 import Control.Monad.State.Strict (State, get, put)
-import Data.List (intersect, sort, union)
+import Data.List (sort)
 import Data.Maybe (fromMaybe)
 import Mastermind.Types
+import qualified Mastermind.Types.ConfigSet as ConfigSet
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Random (randomRIO)
 
-configSpace :: Rules -> [Config]
-configSpace rules = Config <$> variate (arity rules) (alphabet rules)
-
-validConfigs :: Rules -> History -> [Config]
-validConfigs rules hst = filter (\cfg -> all (matchesRound cfg) hst) (configSpace rules)
-
-matchesRound :: Config -> Round -> Bool
-matchesRound cfg (guess, score) = match cfg guess == score
+validConfigs :: Rules -> History -> ConfigSet
+validConfigs rules = foldr ConfigSet.filterMatching (configSpace rules)
 
 data Knowledge = Knowledge
   { gameRules :: Rules
   , history :: History
-  , candidates :: [Config]
+  , candidates :: !ConfigSet
   }
   deriving (Show)
 
@@ -45,44 +40,44 @@ initialKnowledge rules = Knowledge rules [] (configSpace rules)
 
 solutions :: Knowledge -> PositionGrid
 solutions knowledge
-  | null (history knowledge) = replicate (arity rules) (sort (alphabet rules))
-  | otherwise = candidateGrid (arity rules) (candidates knowledge)
+  | null (history knowledge) = replicate (arity rules) (PegSet.fromList (sort (alphabetPegs (alphabet rules))))
+  | otherwise = candidateGrid (candidates knowledge)
   where
     rules = gameRules knowledge
 
-candidateGrid :: Int -> [Config] -> PositionGrid
-candidateGrid positions = map sort . foldl' addCandidate (replicate positions [])
-  where
-    addCandidate grid cfg = zipWith union grid (map pure (fromConfig cfg))
+candidateGrid :: ConfigSet -> PositionGrid
+candidateGrid = map PegSet.fromList . ConfigSet.pegsByPosition
 
 candidateCount :: Knowledge -> Int
-candidateCount = length . candidates
+candidateCount = ConfigSet.size . candidates
 
+-- A code that uses every peg of the alphabet confirms all colors, so skip
+-- the scan over the candidates.
 confirmedColors :: Knowledge -> PegSet
-confirmedColors knowledge = case candidates knowledge of
-  [] -> []
-  cfg:rest
-    | arity rules == length (alphabet rules) -> sort (fromConfig cfg)
-    | otherwise -> sort (foldl' intersect (fromConfig cfg) (map fromConfig rest))
+confirmedColors knowledge
+  | ConfigSet.size remaining == 0 = PegSet.fromList []
+  | arity rules == alphabetSize (alphabet rules) = PegSet.fromList (sort (alphabetPegs (alphabet rules)))
+  | otherwise = PegSet.fromList (ConfigSet.commonPegs remaining)
   where
     rules = gameRules knowledge
+    remaining = candidates knowledge
 
 -- Tentative placements restrict the surviving codes without updating the game.
 previewPositions :: Knowledge -> PositionGrid -> Maybe PositionGrid
-previewPositions knowledge grid = case matchingCandidates knowledge grid of
-  [] -> Nothing
-  survivors -> Just (candidateGrid (arity (gameRules knowledge)) survivors)
-
-matchingCandidates :: Knowledge -> PositionGrid -> [Config]
-matchingCandidates knowledge grid = filter fits (candidates knowledge)
+previewPositions knowledge grid
+  | ConfigSet.size survivors == 0 = Nothing
+  | otherwise = Just (candidateGrid survivors)
   where
-    fits cfg = length grid == arity (gameRules knowledge) && and (zipWith elem (fromConfig cfg) grid)
+    survivors = matchingCandidates knowledge grid
+
+matchingCandidates :: Knowledge -> PositionGrid -> ConfigSet
+matchingCandidates knowledge grid = ConfigSet.filterPositions (map PegSet.toList grid) (candidates knowledge)
 
 -- Every candidate already matches all earlier rounds. Apply only the new clue.
 newRound :: Round -> InferenceEngine PositionGrid
 newRound entry = do
   knowledge <- get
-  let survivors = filter (`matchesRound` entry) (candidates knowledge)
+  let survivors = ConfigSet.filterMatching entry (candidates knowledge)
       updated = knowledge { history = entry : history knowledge, candidates = survivors }
   put updated
   pure (solutions updated)
@@ -97,8 +92,7 @@ makeGuess knowledge =
 completeGuess :: Knowledge -> PositionGrid -> IO (Maybe Guess)
 completeGuess knowledge = pickCandidate . matchingCandidates knowledge
 
-pickCandidate :: [Config] -> IO (Maybe Guess)
-pickCandidate [] = pure Nothing
-pickCandidate remaining = do
-  index <- randomRIO (0, length remaining - 1)
-  pure (Just (remaining !! index))
+pickCandidate :: ConfigSet -> IO (Maybe Guess)
+pickCandidate remaining
+  | ConfigSet.size remaining == 0 = pure Nothing
+  | otherwise = Just . ConfigSet.index remaining <$> randomRIO (0, ConfigSet.size remaining - 1)

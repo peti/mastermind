@@ -7,6 +7,7 @@ import Data.Maybe (fromMaybe)
 import Mastermind.Inference
 import Mastermind.Terminal
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Console.GetOpt (ArgDescr(..), ArgOrder(Permute), OptDescr(..), getOpt, usageInfo)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -18,7 +19,8 @@ data AutoMode = AutoNone | AutoColors | AutoAll
   deriving (Eq)
 
 data Options = Options
-  { gameRules :: Rules
+  { alphabetOption :: String
+  , arityOption :: Arity
   , autoMode :: AutoMode
   , inferenceView :: Engine
   , hideHistoryPegs :: Bool
@@ -27,18 +29,19 @@ data Options = Options
   , secretCode :: Maybe Config
   }
 
-parseOptions :: [String] -> Either String Options
+parseOptions :: [String] -> Either String (Rules, Options)
 parseOptions args = first (++ helpText) $
   case getOpt Permute optionDescriptors args of
     (updates, operands, []) -> do
       options <- foldl (flip ($)) defaults <$> sequence updates
-      rules <- first (++ "\n") (validateRules (gameRules options))
+      rules <- first (++ "\n") (makeAlphabet (alphabetOption options) >>= makeRules (arityOption options))
       secret <- parseSecret rules operands
-      pure options { gameRules = rules, secretCode = secret }
+      pure (rules, options { secretCode = secret })
     (_, _, errors) -> Left (concat errors)
   where
     defaults = Options
-      { gameRules = defaultRules
+      { alphabetOption = defaultAlphabet
+      , arityOption = defaultArity
       , autoMode = AutoNone
       , inferenceView = Human
       , hideHistoryPegs = True
@@ -48,11 +51,14 @@ parseOptions args = first (++ helpText) $
       }
     parseSecret _ [] = Right Nothing
     parseSecret rules [code] = Just <$> first (\reason -> "Invalid secret code " ++ show code ++ ": " ++ reason ++ "\n")
-                                      (toConfig' rules code)
+                                      (parseConfig rules code)
     parseSecret _ _ = Left "Expected at most one secret code.\n"
 
-defaultRules :: Rules
-defaultRules = Rules "0123456789" 5
+defaultAlphabet :: String
+defaultAlphabet = "0123456789"
+
+defaultArity :: Arity
+defaultArity = 5
 
 helpText :: String
 helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate a random secret." optionDescriptors
@@ -60,9 +66,9 @@ helpText = usageInfo "Usage: master-mind [OPTIONS] [CODE]\nOmit CODE to generate
 optionDescriptors :: [OptDescr (Either String (Options -> Options))]
 optionDescriptors =
   [ Option [] ["alphabet"] (ReqArg (Right . setAlphabet) "PEGS")
-      ("Choose distinct alphanumeric pegs (default: " ++ alphabet defaultRules ++ ")")
+      ("Choose distinct ASCII letters or digits as pegs (default: " ++ defaultAlphabet ++ ")")
   , Option [] ["positions"] (ReqArg parsePositions "N")
-      ("Set the number of slots (default: " ++ show (arity defaultRules) ++ ")")
+      ("Set the number of slots (default: " ++ show defaultArity ++ ")")
   , Option [] ["auto", "automatic"] (OptArg parseAuto "none|colors|all") "Set automation (bare option means all)"
   , Option [] ["manual"] (NoArg (Right (setAuto AutoNone))) "Enter every guess manually (default)"
   , Option [] ["inference"] (ReqArg parseInference "human|computer") "Choose the starting inference view and automatic solver (default: human)"
@@ -71,8 +77,8 @@ optionDescriptors =
   , Option [] ["help"] (NoArg (Right (\options -> options { showHelp = True }))) "Show this help"
   ]
   where
-    setAlphabet pegs options = options { gameRules = (gameRules options) { alphabet = pegs } }
-    setPositions count options = options { gameRules = (gameRules options) { arity = count } }
+    setAlphabet pegs options = options { alphabetOption = pegs }
+    setPositions count options = options { arityOption = count }
     parsePositions value = case readMaybe value of
       Just n | n > 0 && n <= toInteger (maxBound :: Int) -> Right (setPositions (fromInteger n))
       _ -> Left ("Invalid value for --positions (expected a positive integer): " ++ show value ++ "\n")
@@ -100,12 +106,11 @@ optionDescriptors =
 
 main :: IO ()
 main = do
-  options <- getArgs >>= either die pure . parseOptions
-  if showHelp options then putStr helpText else runGame options
+  (rules, options) <- getArgs >>= either die pure . parseOptions
+  if showHelp options then putStr helpText else runGame rules options
 
-runGame :: Options -> IO ()
-runGame options = do
-  let rules = gameRules options
+runGame :: Rules -> Options -> IO ()
+runGame rules options = do
   cfg <- maybe (genConfig rules) pure (secretCode options)
   let mode = autoMode options
       engine = if mode == AutoNone then Human else inferenceView options
@@ -117,7 +122,7 @@ runGame options = do
   case terminalResult of
     Just scored -> forM_ (reverse scored) (putStrLn . formatRound rules engine)
     Nothing -> do
-      printf "I picked %d pegs from %s without repetition.\n" (arity rules) (alphabet rules)
+      printf "I picked %d pegs from %s without repetition.\n" (arity rules) (showAlphabet (alphabet rules))
       void (play (\_ _ -> readLineGuess rules) (printRound rules engine))
 
 playRounds :: Rules -> Config -> Engine -> AutoMode
@@ -138,14 +143,14 @@ playRounds rules cfg engine mode prompt report = go mode
               let entry = (submitted, match cfg submitted)
                   (grids, updated) = runState (newRound entry) knowledge
                   snapshot = (entry, grids)
-                  discovered = if not colorsKnown && length (confirmedColors engine updated) == arity rules
+                  discovered = if not colorsKnown && length (PegSet.toList (confirmedColors engine updated)) == arity rules
                                then Just (history updated)
                                else Nothing
               report snapshot discovered
               go nextMode (snapshot : scored) updated
       where
         solvingEngine = if currentMode == AutoNone then Human else engine
-        colorsKnown = length (confirmedColors engine knowledge) == arity rules
+        colorsKnown = length (PegSet.toList (confirmedColors engine knowledge)) == arity rules
         automated = currentMode == AutoAll || (currentMode == AutoColors && not colorsKnown)
         nextMode = if automated then currentMode else AutoNone
 
@@ -157,7 +162,7 @@ readLineGuess rules = do
     line <- getLine
     case words line of
       []    -> readLineGuess rules
-      (w:_) -> case toConfig' rules w of
+      (w:_) -> case parseConfig rules w of
         Left err -> printf "*** %s\n" err >> readLineGuess rules
         Right guess -> pure (Just guess)
 
@@ -169,4 +174,4 @@ printRound rules engine snapshot discovered = do
 printHistory :: History -> IO ()
 printHistory hst =
   forM_ (reverse hst) $ \(guess, feedback) ->
-    printf "%s    [%d/%d]\n" (fromConfig guess) (nPos feedback) (nPegs feedback)
+    printf "%s    [%d/%d]\n" (showPegs (fromConfig guess)) (nPos feedback) (nPegs feedback)

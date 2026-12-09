@@ -14,28 +14,30 @@ import Control.Monad.State.Strict (runState)
 import Data.List (delete)
 import Mastermind.Inference
 import Mastermind.Types
+import qualified Mastermind.Types.PegSet as PegSet
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO.Error (catchIOError)
 
-data Suite = Suite
-  { suiteRules :: Rules
-  , stride :: Int   -- play every n-th code of the full code space
-  }
+-- Play every n-th code of the full code space under the given rules.
+data Suite = Suite Rules Int
 
 suites :: [Suite]
 suites =
-  [ Suite (Rules "0123" 1) 1
-  , Suite (Rules "0123" 2) 1
-  , Suite (Rules "0123" 3) 1
-  , Suite (Rules "0123" 4) 1
-  , Suite (Rules "01234" 5) 1
-  , Suite (Rules "012345" 3) 1
-  , Suite (Rules "012345" 4) 1
-  , Suite (Rules "ZYX12" 3) 1
-  , Suite (Rules "abcdefgh" 4) 1
-  , Suite (Rules "0123456789" 5) 31  -- 976 of 30240 codes
+  [ suite 1 "0123" 1
+  , suite 2 "0123" 1
+  , suite 3 "0123" 1
+  , suite 4 "0123" 1
+  , suite 5 "01234" 1
+  , suite 3 "012345" 1
+  , suite 4 "012345" 1
+  , suite 3 "ZYX12" 1
+  , suite 4 "abcdefgh" 1
+  , suite 5 "0123456789" 31  -- 976 of 30240 codes
   ]
+
+suite :: Arity -> String -> Int -> Suite
+suite n pegs = Suite (either error id (makeAlphabet pegs >>= makeRules n))
 
 -- Give up on games that run this long instead of looping forever.
 maxRounds :: Int
@@ -52,13 +54,12 @@ main = do
     exitFailure
 
 goldenFile :: Rules -> FilePath
-goldenFile rules = "test/golden/" ++ alphabet rules ++ "-" ++ show (arity rules) ++ ".txt"
+goldenFile rules = "test/golden/" ++ showAlphabet (alphabet rules) ++ "-" ++ show (arity rules) ++ ".txt"
 
 runSuite :: Bool -> Suite -> IO Bool
-runSuite accept suite = do
-  let rules = suiteRules suite
-      path = goldenFile rules
-      secrets = every (stride suite) (allCodes (arity rules) (alphabet rules))
+runSuite accept (Suite rules step) = do
+  let path = goldenFile rules
+      secrets = every step (allCodes (arity rules) (alphabetPegs (alphabet rules)))
   actual <- unlines . concat <$> mapM (playGame rules) secrets
   if accept
     then writeFile path actual >> putStrLn ("wrote " ++ path) >> pure True
@@ -96,13 +97,13 @@ allCodes n pegs = [ peg : rest | peg <- pegs, rest <- allCodes (n - 1) (delete p
 -- Mirror Main.playRounds: stop as soon as the grid determines the code,
 -- otherwise play the engine's guess and record the scored round.
 playGame :: Rules -> [Peg] -> IO [String]
-playGame rules secretPegs = (("secret " ++ secretPegs) :) <$> go (1 :: Int) (initialKnowledge rules)
+playGame rules secretPegs = (("secret " ++ showPegs secretPegs) :) <$> go (1 :: Int) (initialKnowledge rules)
   where
-    secret = Config secretPegs
+    secret = either error id (toConfig' rules secretPegs)
     go n knowledge = case unambiguous rules (forEngine Human (solutions knowledge)) of
       Just solved
         | solved == secret -> pure ["  solved in " ++ show (n - 1) ++ " rounds"]
-        | otherwise -> pure ["  WRONG SOLUTION " ++ fromConfig solved]
+        | otherwise -> pure ["  WRONG SOLUTION " ++ showPegs (fromConfig solved)]
       Nothing
         | n > maxRounds -> pure ["  gave up after " ++ show maxRounds ++ " rounds"]
         | otherwise -> do
@@ -112,9 +113,9 @@ playGame rules secretPegs = (("secret " ++ secretPegs) :) <$> go (1 :: Int) (ini
               Right guess -> do
                 let score = match secret guess
                     (grids, next) = runState (newRound (guess, score)) knowledge
-                    line = "  " ++ fromConfig guess ++ "  " ++ show (nPos score) ++ "/" ++ show (nPegs score)
+                    line = "  " ++ showPegs (fromConfig guess) ++ "  " ++ show (nPos score) ++ "/" ++ show (nPegs score)
                            ++ "  " ++ showGrid (forEngine Human grids)
-                           ++ "  colors " ++ showPegs (confirmedColors Human next)
+                           ++ "  colors " ++ showChoices (confirmedColors Human next)
                 rest <- line `seq` go (n + 1) next
                 pure (line : rest)
 
@@ -122,9 +123,10 @@ forceConfig :: Config -> Config
 forceConfig cfg = length (fromConfig cfg) `seq` cfg
 
 showGrid :: PositionGrid -> String
-showGrid = unwords . map showPegs
+showGrid = unwords . map showChoices
 
-showPegs :: PegSet -> String
-showPegs [] = "-"
-showPegs pegs = pegs
+showChoices :: PegSet -> String
+showChoices cell = case PegSet.toList cell of
+  []   -> "-"
+  pegs -> showPegs pegs
 
