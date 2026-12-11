@@ -1,3 +1,5 @@
+{-# LANGUAGE BangPatterns #-}
+
 -- Import qualified: toList is a generic name.
 module Mastermind.Types.ConfigSet
   ( ConfigSet
